@@ -1,5 +1,8 @@
 ## Need DMA Equiptment? I recommend shopping with [DMAPolice.com](https://dmapolice.com/)
 
+> **🆕 Next-Gen Companion — [PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)**
+> This v4 guide covers the classic **Artix-7 / 7-series** flow. For **newer & better methods** — UltraScale+/Versal Gen4/Gen5 DMA (Wupper), M.2/CaptainDMA boards, MITM passthrough, automated `.coe`/firmware generation, FULL-EMU writemask/shadow-config techniques, and modern DMA defense (DMAArmor, pre-boot CVEs) — see the companion repo. Hardware-agnostic, covers platforms beyond the 7-series boards here.
+
 # **Part 1: Foundational Concepts**
 
 ## **1. Introduction**

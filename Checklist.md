@@ -1,5 +1,8 @@
 # Firmware Modification Checklist
 
+> **🆕 Next-Gen Companion — [PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)**
+> For newer hardware (UltraScale+/Versal, CaptainDMA M.2, MITM passthrough), automated `.coe` generation from `lspci -xxxx`, FULL-EMU writemask/shadow-config techniques, and DMA defense — see the companion repo.
+
 Use this checklist to guide you through the firmware creation.
 
 ---
@@ -247,6 +250,8 @@ In Vivado:
 - [ ] **Connect** your FPGA device via JTAG.
 - [ ] **Open Hardware Manager**.
 - [ ] **Program Device** with the generated bitstream.
+
+> **Note (2024–2026):** Newer boards (e.g., CaptainDMA 35T/75T/100T/M.2) flash via the **WCH CH347 / CH347_OpenOCD** tool over an integrated update port — no separate JTAG dongle required. For automated config-space capture → `.coe` conversion, see the companion repo's `tools/config_space_to_coe.py`.
 
 ---
 

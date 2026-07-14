@@ -6,6 +6,13 @@
 
 Working on organizing this into a [wiki](https://github.com/JPShag/PCILeech-DMA-Firmware/wiki/Introduction). Help is welcomed!
 
+---
+
+> **🆕 Next-Generation Companion Repo — [PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)**
+> This guide (v4) covers the classic *Artix‑7 / 7‑series* PCILeech flow. For **newer and better methods — UltraScale+/Versal Gen4/Gen5 DMA (Wupper), in‑kernel PCIe device emulation (PCIeem), M.2/CaptainDMA boards, automated `.coe`/firmware generation, full‑EMU writemask/shadow‑config techniques, and modern DMA defense (DMAArmor)** — see the companion repo. That repo is hardware‑agnostic and covers platforms beyond the 7‑series boards described here.
+
+> **📌 DMA Threat Landscape 2024–2026 (read before building):** Anti‑cheat and EDR stacks have moved from *signature/VID‑PID* blocking to **behavioral + IOMMU‑enforced** detection. VGK/EAC/FACEIT now run randomized A/B functionality probes (XHCI, WiFi, audio, NIC, capture‑card emulation), shadow‑config‑space checks, IOMMU‑fault monitoring, and honeypot memory regions. Simultaneously, pre‑boot DMA flaws (**CVE‑2025‑11901 / ‑14302 / ‑14303 / ‑14304**, disclosed Dec 2025 by Riot Games / CERT‑CC) let malicious PCIe devices bypass IOMMU before the OS loads on ASUS/Gigabyte/MSI/ASRock boards. Build on a dedicated, isolated test rig only. See [§19 New in 2024–2026](#19-dma-advances--state-of-the-art-20242026).
+
 ----
 
 **A Note from the Author & Guide Status:**
@@ -102,6 +109,7 @@ Posthumously inducted into the National Inventors Hall of Fame in 2009, his lega
 16. [Additional Resources](#16-additional-resources)
 17. [Contact Information](#17-contact-information)
 18. [Support and Contributions](#18-support-and-contributions)
+19. [DMA Advances & State of the Art (2024–2026)](#19-dma-advances--state-of-the-art-20242026)
 
 ---
 
@@ -263,6 +271,17 @@ The core principles and techniques for customizing the PCIe IP core and developi
 *   **Kintex-7 (K325T, K410T, etc.)**
     *   **Description**: Representing an advanced tier, Kintex-7 FPGAs (e.g., K325T, K410T) offer robust capabilities for highly complex projects, large-scale DMA solutions, and applications requiring higher PCIe lane counts or speeds (e.g., Gen3 x8/x16). While more expensive, they provide significantly more logic, DSP slices, and memory, enabling the emulation of highly sophisticated and demanding donor devices.
     *   **Key Features**: High-performance transceivers for faster PCIe generations, abundant logic and memory resources for complex designs.
+
+> **Newer 7‑series boards that ship PCILeech‑compatible firmware (2024–2026):**
+> *   **CaptainDMA** (35T / 75T / 100T / 4.1th / **M.2**) — now a first‑class target in `ufrisk/pcileech-fpga` (see `pcileech-fpga/CaptainDMA/readme.md`). Most variants flash via the **WCH CH347 / CH347_OpenOCD** tool over an integrated update port; the M.2 uses a separate M2‑FW flash module.
+> *   **IMMORTAL DMA** (XC7A35T, USB‑C) — small form‑factor Artix‑7 card, ~275 MB/s.
+> *   **M.2 form factor boards** (CaptainDMA M.2, generic M.2 35T) — the current "stealth" trend: sit on an M.2/NGFF slot or via an M.2→PCIe cable, smaller physical footprint than a full‑height card.
+> *   **Heino2 / Ditto (MITM passthrough)** — not endpoint emulators but **man‑in‑the‑middle** PCIe interposers: a donor device is passed through and its traffic is observed/modified, giving genuine device behavior by construction (used to defeat enumeration‑based detection).
+>
+> **Beyond 7‑series (see companion repo [PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)):**
+> *   **Xilinx UltraScale+ (Kintex/Virtex UltraScale+)** with the **Gen3/Gen4** integrated block (PCIe4C/PCIE4CE, PG213) — moves you from Gen2 (7‑series ceiling) to **Gen3 x4/x8 and Gen4 x4/x8**.
+> *   **Xilinx Versal ACAP** (Prime/Premium) with the **Gen4/Gen5** DMA & Bridge Subsystem (PG344) — **Gen5** capability for maximum throughput.
+> *   **Wupper** (Nikhef/CERN FELIX) — a proven open‑source **PCIe Gen3/Gen4/Gen5 DMA engine** ported to Virtex‑7, Kintex UltraScale, Virtex UltraScale+, and Versal; a strong base if you outgrow the PCILeech 7‑series pipeline.
 
 **Important Note on FPGA Families**: While the principles are similar, specific IP core configurations and clocking structures may vary slightly between different Xilinx 7-series FPGAs (Artix-7, Kintex-7, Zynq-7000 PS/PL). Always refer to the specific board's documentation and the Xilinx PCIe IP Core user guides for your chosen FPGA family. The PCILeech-FPGA project often provides board-specific Tcl scripts and source files to simplify this process.
 
@@ -2542,6 +2561,64 @@ If you found this guide helpful and want to support ongoing work, consider contr
 **Note**: If you need me to review specific sections of your implementation, troubleshoot issues, or provide detailed feedback on your code, please mark the relevant sections within your code with `//VCPU-REVIEW//` comments and provide detailed explanations of the problems or questions you're encountering. This helps me focus my efforts and provide the most effective support.
 
 May God bless your soul.
+
+---
+
+## **19. DMA Advances & State of the Art (2024–2026)**
+
+This section consolidates the most relevant DMA/PCIe developments through 2026. It is a high‑level map; for deep, hands‑on "newer and better" methods (different hardware, automation, defense) see the companion repo **[PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)**.
+
+### **19.1 Hardware: what ships now**
+
+*   **Artix‑7 (this guide's scope)** remains the workhorse (Squirrel 35T, Enigma‑X1 75T, ZDMA 100T) and is still what most open PCILeech firmware targets.
+*   **CaptainDMA** line (35T / 75T / 100T / 4.1th / **M.2**) is now officially supported in `ufrisk/pcileech-fpga` and flashes via **WCH CH347 / CH347_OpenOCD** rather than a separate JTAG dongle — a major usability improvement.
+*   **M.2 / NGFF form factor** is the current stealth direction (CaptainDMA M.2, generic M.2‑35T): far smaller than a full‑height card, mounts via an M.2 slot or M.2→PCIe cable.
+*   **MITM passthrough devices (Heino2, Ditto)** sit *between* a real donor device and the host, passing its traffic through. Because genuine device behavior is preserved by construction, they defeat enumeration‑ and CFG‑space‑based detection that pure FPGA emulation struggles with — at the cost of needing a real donor on the bench.
+
+### **19.2 Beyond 7‑series: Gen3/Gen4/Gen5**
+
+The 7‑series PCIe hard block tops out at **Gen2**. If throughput or link width matters, move to:
+
+*   **UltraScale+ (Kintex/Virtex UltraScale+)** — Gen3/Gen4 integrated block (PCIe4C, PG213). Xilinx/Vivado IP docs: PG156 (US Gen3), PG213 (US+ Gen4), PG195 (XDMA), PG302 (QDMA), PG344 (Versal).
+*   **Versal ACAP (Prime/Premium)** — Gen4/Gen5 DMA & Bridge Subsystem (PG344).
+*   **Wupper** (Nikhef / CERN ATLAS FELIX, GitLab) — a mature, open **PCIe Gen3/Gen4/Gen5 DMA engine** ported to Virtex‑7, Kintex UltraScale, Virtex UltraScale+, and Versal. It uses descriptor‑based DMA (FIFOs + MSI‑X interrupt controller) and Tcl‑script project generation. A strong base when the PCILeech 7‑series pipeline is the bottleneck.
+
+### **19.3 Software / tooling refreshers**
+
+*   **PCILeech** is at **v4.19 (Jan 2025)**; pairs with **MemProcFS v5.0+** and **LeechCore v2.21** (gRPC LeechAgent). KMD signatures include `WIN11_X64`.
+*   **PCIeem** — a Linux kernel framework for PCIe device emulation *in userspace* (virtual BARs backed by reserved RAM). Excellent for driver development and rapid protocol iteration without reflashing an FPGA.
+*   **Automated firmware generation** (replaces much of the manual `.coe` workflow):
+    *   `VoltCyclone/PCILeechFWGenerator` (PyPI: `pcileechfwgenerator`) — live VFIO donor dumps → realistic shadow `.coe` + writemask + dynamic caps + full bitstream (TUI/CLI).
+    *   `Ap3x/PCIeConfigSpace` — generates config `.coe` **and** writemask `.coe`.
+    *   `Rakeshmonkee/DMA` — `telescan_to_coe.py` classic converter.
+    *   A ready‑to‑use `lspci -xxxx` → `.coe` converter ships in the companion repo (`tools/config_space_to_coe.py`).
+
+### **19.4 Emulation fidelity: DUMP EMU → FULL EMU**
+
+Modern detection punishes static "dump and replay" firmware. Current best practice (see companion repo `docs/full-emu-techniques.md`):
+
+*   **Shadow config space** — emulate the *readable* view from a real donor dump while keeping internal state separate.
+*   **Writemasks / RW1C** — implement correct Read‑Only vs Read‑Write‑1‑to‑Clear behavior (e.g., `ClincyJones/pcileech-fpga-rw1c` bypasses `drvscan`'s RW1C checks).
+*   **Donor spoofing** — AX200/AX210 WiFi, Realtek/Intel NICs, audio codecs, NVMe; pair with **behavioral** responses (e.g., genuine WiFi beacon/packet behavior) because VGK/EAC now send *fake packets* and A/B probe device classes.
+*   **VMD trick** — present an NVMe behind Intel VMD so the OS/anti‑cheat only enumerates the VMD controller; detected by VGK/ACE in 2025, but instructive.
+*   **EFUSE DNA locking / timed self‑reset** for per‑device uniqueness and anti‑cloning.
+
+### **19.5 The detection arms race (know your adversary)**
+
+*   **IOMMU/VT‑d enforcement is now mandatory** for FACEIT (rollout 2025), Vanguard, and EAC. A DMA device hitting protected memory logs a fault. Work on a **dedicated, isolated test rig**; never on a personal machine.
+*   **Behavioral A/B probing** (VGK/EAC, 2025): randomized per‑session probes of XHCI, WiFi, audio, NIC, capture‑card emulation. A firmware that passes today may face a different probe tomorrow.
+*   **Shadow‑config‑space detection** (EAC/ACE, 2024–2025) and **`is_interrupted`** (VGK) heuristics.
+*   **Honeypot memory regions** (Vanguard, ~June 2025): decoy data structures; any read indicates unauthorized scanning.
+*   **Pre‑boot DMA CVEs** — **CVE‑2025‑11901 / ‑14302 / ‑14303 / ‑14304** (Riot Games + CERT/CC, Dec 2025): affected ASUS/Gigabyte/MSI/ASRock UEFI falsely reports IOMMU active while it is *not* initialized before OS load, enabling early‑boot DMA. Patch BIOS/UEFI.
+
+### **19.6 DMA defense (dual‑use / blue‑team)**
+
+*   **DMAArmor** (NDSS 2026) — FPGA **PCIe interposer** doing real‑time TLP inspection with a kernel module that derives DMA‑buffer lifetimes from the Linux DMA API; byte‑granular spatial + immediate (TOCTOU‑free) temporal revocation, extends to P2P and pre‑boot.
+*   **Redirected Address Tables / DmaProtect** (Meekolab 2025; PoC by cutecatsandvirtualmachines) — software IOMMU‑style remapping without VT‑d.
+*   **Deferred DMA Attack** (IEEE) — documents IOMMU TOCTOU/bypass classes; read it to understand what defenders must close.
+*   **Operational hardening**: enable IOMMU/VT‑d + Secure Boot + measured boot + Kernel DMA Protection; update motherboard firmware; physically control chassis/ports on high‑value endpoints.
+
+> **Responsible use:** This guide and its companion exist for *security research, forensics, driver development, and hardware emulation* on systems you own or are authorized to test. DMA is a powerful primitive — keep it on isolated hardware and respect applicable law.
 
 ---
 
