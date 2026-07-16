@@ -1,8 +1,5 @@
 # Firmware Modification Checklist
 
-> **🆕 Next-Gen Companion — [PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)**
-> For newer hardware (UltraScale+/Versal, CaptainDMA M.2, MITM passthrough), automated `.coe` generation from `lspci -xxxx`, FULL-EMU writemask/shadow-config techniques, and DMA defense — see the companion repo.
-
 Use this checklist to guide you through the firmware creation.
 
 ---

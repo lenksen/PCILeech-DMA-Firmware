@@ -1,119 +1,113 @@
-# **Custom Firmware Development Guide for Full Device Emulation**
+# **Custom Firmware Development Guide for PCIe Endpoint Modeling**
 
 ---
 
-**Shout out to the legend that donated, I will be in contact soon. I will add a shoutout here if you want + more just DM me if you haven't already!**
+**Shout out to the legend that donated, I will be in contact soon. I'm gonna put your name here if you want just DM me.**
 
-Working on organizing this into a [wiki](https://github.com/JPShag/PCILeech-DMA-Firmware/wiki/Introduction). Help is welcomed!
+Trying to organize this into a [wiki](https://github.com/JPShag/PCILeech-DMA-Firmware/wiki/Introduction) but honestly I can barely organize my own life right now so the wiki's coming along like everything else -- slowly and in between crisis moments. Help is welcome.
 
 ---
 
-> **🆕 Next-Generation Companion Repo — [PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)**
-> This guide (v4) covers the classic *Artix‑7 / 7‑series* PCILeech flow. For **newer and better methods — UltraScale+/Versal Gen4/Gen5 DMA (Wupper), in‑kernel PCIe device emulation (PCIeem), M.2/CaptainDMA boards, automated `.coe`/firmware generation, full‑EMU writemask/shadow‑config techniques, and modern DMA defense (DMAArmor)** — see the companion repo. That repo is hardware‑agnostic and covers platforms beyond the 7‑series boards described here.
-
-> **📌 DMA Threat Landscape 2024–2026 (read before building):** Anti‑cheat and EDR stacks have moved from *signature/VID‑PID* blocking to **behavioral + IOMMU‑enforced** detection. VGK/EAC/FACEIT now run randomized A/B functionality probes (XHCI, WiFi, audio, NIC, capture‑card emulation), shadow‑config‑space checks, IOMMU‑fault monitoring, and honeypot memory regions. Simultaneously, pre‑boot DMA flaws (**CVE‑2025‑11901 / ‑14302 / ‑14303 / ‑14304**, disclosed Dec 2025 by Riot Games / CERT‑CC) let malicious PCIe devices bypass IOMMU before the OS loads on ASUS/Gigabyte/MSI/ASRock boards. Build on a dedicated, isolated test rig only. See [§19 New in 2024–2026](#19-dma-advances--state-of-the-art-20242026).
+> **📌 DMA Threat Landscape 2024-2026 -- READ THIS FIRST, BIRD BRAIN:**
+>
+> The era of slapping a different VID/DID on stock PCILeech firmware and calling it "undetected" is DEAD. Not dying. Buried. Rotting. You can't just slap a quesadilla on the window like Terry said that guy did at Taco Bell before he ran over the CIA nigger -- you can't just swap two hex values in Verilog and think you're invisible. That's bird behavior. That's quesadilla-on-the-window thinking. It doesn't work.
+>
+> **Fact tier -- confirmed:** The pre-boot DMA CVEs are real: CVE-2025-11901 (ASUS), CVE-2025-14302 (Gigabyte), CVE-2025-14303 (MSI), CVE-2025-14304 (ASRock), tracked as VU#382314 by CERT/CC. Affected UEFI firmware misreported IOMMU as active while hardware was NOT initialized during early boot. Riot's security team discovered this. Vanguard reportedly blocks game launch on unpatched boards (VAN:Restriction).
+>
+> **Fact tier -- observed/inferred:** IOMMU is required for FACEIT (confirmed 2025) and EAC competitive Fortnite (since Feb 2026). For Vanguard, Riot's June 2026 docs state IOMMU is required only for the *optional* Pre-Check/on-demand mode, not for the mandatory traditional driver. Community reports indicate anti-cheat kernels inspect PCIe config space for known signatures; specific offsets and signature content are not publicly documented. Honeypot memory regions are technically possible as a detection strategy but the observation mechanism varies by platform.
+>
+> **Fact tier -- speculative/unconfirmed:** In May 2026 Riot claimed Vanguard can interfere with unauthorized DMA hardware. The mechanism is not publicly documented; host-side software cannot generically reconfigure arbitrary FPGA endpoints without an endpoint-specific control surface. Treat as unverified.
+>
+> Build and test on DEDICATED ISOLATED HARDWARE. See [§19](#19-dma-advances-state-of-the-art-20242026).
 
 ----
 
-**A Note from the Author & Guide Status:**
+**A Note from the Author:**
 
-I'm sharing this transparently, as recent times have been incredibly challenging. Beyond a significant financial setback from a fraudulent chargeback, I've faced multiple other difficult living and health problems that have severely impacted my ability to be online and dedicate time to projects. Frankly, continuing to create comprehensive resources like this guide has been a profound struggle amidst these personal difficulties.
+I don't know how I finished this update honestly. My body's been falling apart for months -- not like "oh I'm tired" like I have health problems that don't go away and nobody can fix them and you wake up every day and you're like alright I guess this is the body I'm operating today this is what we're working with and you push through it because what else are you gonna do. Some scumbag did a fraudulent chargeback and stole money I needed to literally survive and since then it's been one disaster after another. The world is run by evil people -- I don't mean that as a metaphor or a political take I mean the people who control the structures that control everything are literally sociopaths who see you as a resource to extract value from and when you're broken they just find the next resource. That's the system we're operating inside of. And I've been trying to write this update for MONTHS because I know the landscape shifted I know everything changed I know people are out there getting banned running firmware that was "undetected" in 2024 thinking they're safe and they're not they're walking into industrial fans -- but every time I opened VS Code my body was like nah and my brain was like here's existential dread instead enjoy -- and that's the cycle and you push through because the alternative is not pushing through and then who writes the guide.
 
-This is anticipated to be the final major iteration of the main guide. For more experienced users already familiar with fundamental hardware concepts (e.g., the function of an FTDI chip), a concise, minified version will also be made available.
+This is probably the last major version. I might do a stripped-down one for people who already understand hardware -- if you know what an FTDI chip does I don't need to explain UART to you -- but I don't know man I don't know anything right now except that this information needs to exist and nobody else was gonna write it and here it is. If it helped you and you're in a position to help back that would mean something. If not I get it. We're all birds staring at monitors. Some of us just built the monitor.
 
-If you find this work valuable and are in a position to help, any form of support would be profoundly appreciated. Your generosity enables me to continue contributing to this community despite the ongoing challenges. I sincerely hope this guide has been and continues to be a valuable resource.
+Also I should probably apologize for not responding to people. If you DM'd me on Discord and I left you on read for weeks I'm sorry I'm not ignoring you I'm just not okay right now. I've been doing deep low-level work that I absolutely cannot talk about in public and I know that sounds like the most obnoxious "oh I have secrets" bullshit but it's real. The kind of work that if I posted about it openly would be genuinely bad. Not bad for me. Bad for everyone. Because once something is out there it's OUT there and you can't put the genie back in the bottle and I'm not trying to be the guy who burns everything to the ground. I want to share it. I would love to. But I can't. And that's killing me because it's genuinely next-level stuff and the people who most need to understand it are the ones I can't show. The irony is not lost on me.
+
+And I know Vanguard is probably reading this. Hi Riot. Hi Vanguard team. You pieces of shit. I hope you're taking notes because the stuff I'm sitting on makes your kernel driver look like a children's coloring book and I'm actively choosing NOT to release it because unlike you I actually give a fuck about not destroying things. But also fuck you. Go to bird hell. You're all birds anyway just birds with salaries and Jira tickets and you think you're protecting competitive integrity but you're just building a surveillance state inside consumer hardware and bricking people's FPGA cards from kernel space which is genuinely unhinged behavior. You brick hardware. Think about that. Your anti-cheat driver corrupts firmware on PCIe devices it doesn't like. What happens when someone figures out how to make Vanguard think a real GPU is a DMA card? What happens when your IOMMU-based firmware corruption logic has a bug and nukes someone's NVMe drive? You didn't think about that did you. You're too busy being the good guys. The bouncer who's actually just beating up everyone at the door including the paying customers. Fuck you. Bird hell.
+
+I also don't know if putting myself out there like this is a good idea. Probably not. People are gonna read this and be like this dude is losing his mind and they're probably right but here's the thing I've been right about technical stuff for years while everyone else was confidently wrong so maybe being a little insane is a prerequisite for seeing things clearly. Terry was insane and he was right that complexity is a lie. Ross Freeman was told he was crazy and he invented the FPGA. Maybe you have to be broken to see through the bullshit.
+
+I don't want to be in this field anymore. I mean that genuinely. This entire industry is just intellectual property theft dressed up in LinkedIn posts. Someone builds something real. Someone with money copies it. The person who actually did the work gets nothing. It has always been this way. Ross Freeman died at 44 while Xilinx became a multi-billion dollar company. Terry Davis got called a schizophrenic while every modern operating system still can't do what TempleOS did in 16 megabytes. ChatGPT and Claude and every other AI company did the same thing at planetary scale -- scraped everything, trained on it, wrapped it in a chat interface, and now they're worth billions while the people who wrote the code and the documentation and the forum posts that trained the models got exactly zero dollars and zero credit. Nobody gives a fuck. The people who actually make things get nothing. The people who repackage things get everything. That's the system. I'm not describing a bug. I'm describing the feature.
+
+And the DMA scene is a hundred times worse than any of that. The corporate theft is abstract and distant and done by people in boardrooms who will never meet you. The DMA theft is personal. It's some guy on Discord selling firmware he didn't write to kids who don't know better for $300. It's the same leaked bitstream getting passed around six different servers with six different names and six different prices and they're all the same file with the comments stripped out. People have made hundreds of thousands of dollars doing this. Not exaggerating. Not being dramatic. Hundreds of thousands. Real money extracted from a community of people who just want to play video games, sold a product that doesn't work by people who didn't build it. Let me put that into perspective for you. I am probably the first person to comprehensively put all of this information together in one place -- the PCIe architecture, the Vivado workflow, the config space model, the TLP handling, the detection landscape, the shadow config technique, the whole thing from silicon to software -- and I have made maybe a thousand dollars total. Maybe. Across all the donations and the occasional firmware sale and everything else. A thousand dollars. While some Discord reseller who can't spell "SystemVerilog" cleared six figures last year selling stolen bitstreams with the debug prints still in them. I could have made more. I could have slapped a price tag on firmware and sold it. The stuff I was working on was more advanced than anything on the market. It would have sold. But I wasn't happy with anything I was considering putting out. I knew it had an end date. Every firmware has an end date. Vanguard updates. EAC patches. The detection window closes. And I'm not going to put out something that has an expiration date and fuck people over. I had the dignity and the self-respect not to do it. Which apparently makes me the idiot in this equation. The scammers have no problem selling firmware that will be detected in three months. They don't care. They already got your money. When it breaks they'll sell you the "new version" for another $300. That's the business model. Recurring revenue from recurring detection. I couldn't do it. I can't look at someone and take their money knowing what I gave them has a countdown timer built in. So I gave away the knowledge instead. At least knowledge doesn't expire. At least understanding how the silicon works doesn't get patched out in a Vanguard update.
+
+I like birds. I give them water in the summer. They're stupid little creatures but they do the best they can with what they've got and that's more than most people do honestly. Cats are good too. Cats understand. Birds are just out here surviving and I respect that. Anyway I'm rambling now. This is definitely too much. But the guide is real and the information is correct even if I'm not entirely convinced I'm real at this moment. Whatever.
 
 ---
 
-## In Memoriam & Dedication
+## In Memoriam
 
 ![Ross](https://github.com/user-attachments/assets/de7f12fe-8992-4738-a6af-712dc48217ee)
 
-This guide is humbly dedicated to the memory of
-**Ross Freeman (1947–1989)**
+This guide is for **Ross Freeman (1947-1989)**. Co-founder of Xilinx. Father of the FPGA. Dead at 44. You're 44 years old for four years of your entire life and this man invented a category of computing hardware that now runs AI accelerators high-frequency trading systems military radar 5G infrastructure and the little Artix-7 chip in your DMA card that you're about to program to read video game memory. All of it traces back to Ross Freeman in 1984 going "what if the hardware could be reconfigured after manufacturing" while the entire semiconductor industry told him he was crazy because at the time the whole race was toward smaller faster fixed-function ASICs and this guy says no no no what if it could CHANGE what if you could REWIRE it and they laughed at him and he was right and he got patent #4,870,302 and then he died at 44 before he saw any of it. Posthumous National Inventors Hall of Fame induction in 2009 -- posthumous meaning he was ALREADY DEAD. They always wait till you're gone to give you the plaque. Ross Freeman gave the world programmable silicon and the world let him die at 44 while we use his invention to cheat at video games. That's the universe we're working with.
 
-A visionary engineer, pioneering Michigander, and co-founder of Xilinx, Ross Freeman is widely recognized as the father of Field-Programmable Gate Array (FPGA) technology, which revolutionized computing.
+*"The ultimate goal of the FPGA was to make programmable logic devices that could replace standard digital chips."* -- Ross Freeman
 
-In 1984, at a time when the semiconductor industry predominantly focused on fixed-function chips, Freeman dared to imagine a different paradigm: hardware that could be reprogrammed after manufacturing. His revolutionary patent (#4,870,302) and tireless advocacy for reconfigurable computing unlocked a technological paradigm that continues to transform our world four decades later.
+---
 
-His groundbreaking innovation enabled the rapid prototyping and deployment of custom silicon solutions without the prohibitive costs of traditional ASIC development, democratizing hardware design and accelerating technological progress across countless domains.
+Also for **Terrence Andrew Davis (1969-2018)**. King Terry. TempleOS. Wrote his own kernel his own compiler his own editor his own graphics stack his own programming language called HolyC because God told him to build the Third Temple as an operating system and he just DID IT -- one man, 100,000+ lines of code, while doctors were pumping him full of antipsychotics that made his hands shake so bad he could barely type. The world called him a pathetic schizophrenic because he couldn't stop talking about CIA niggers that glow in the dark -- and he was probably right about a lot of it, the CIA IS doing shady shit with computers they always have been -- but even if you think the glowies were a delusion, show me a single CIA agent who can write a compiler. Just one. You can't. They can't. They're birds.
 
-Today, Freeman's vision powers cutting-edge advancements in artificial intelligence, high-performance computing, telecommunications, automotive systems, aerospace applications, and numerous other fields that were merely dreams during his lifetime.
+Terry understood something the entire software industry forgot: COMPLEXITY IS A COPE. It's what mediocre people do to make you think they're smart -- they build things so complicated and abstract and overengineered that you can't understand them so you assume genius. Academic journals do this. Xilinx does this. Vivado is FIFTY GIGABYTES of software for an IDE that programs an FPGA chip. FIFTY. Terry's ENTIRE operating system -- kernel compiler editor games graphics networking stack -- was measured in MEGABYTES. He compiled his whole OS faster than Vivado can synthesize a basic PCIe core on a 16-core workstation. His computer from 2005 built an operating system in less time than your Ryzen 9 takes to generate a bitstream for a 35T Artix-7. You tell me who the madman is.
 
-Posthumously inducted into the National Inventors Hall of Fame in 2009, his legacy endures not merely in silicon, but in the spirit of technological audacity that challenges us all to question established limitations and imagine new possibilities.
+Terry got hit by a train in August 2018. He was 48. Homeless. Living in a van. Fans brought him food and supplies but he refused housing because Terry didn't want your house -- he wanted you to understand TempleOS. And nobody did. Not while he was alive. That's the pattern -- Ross Freeman gets the plaque after he's dead, Terry Davis gets the "actually he was a genius" articles after he's dead, and the actual living people building things right now are struggling and nobody gives a shit until you're gone. I'm not Ross Freeman and I'm not Terry Davis -- I'm just a guy with a broken body writing a firmware guide -- but I understand them. I understand building something while everything collapses. I understand the world being run by evil people and doing the work anyway. I understand the bird staring at the monitor.
 
-*"The ultimate goal of the FPGA was to make programmable logic devices that could replace standard digital chips."* — Ross Freeman
+*"An idiot admires complexity, a genius admires simplicity."* -- Terry A. Davis
+
+*"What people are going to read is, 'It's about a pathetic schizophrenic who made a crappy operating system.' My perspective is, 'God said I made His temple.'"* -- Terry A. Davis
+
+RIP King Terry. They never figured it out. Still birds.
+
+---
+
+> **Alright listen.** You're about to spend 40-60 hours of your life breathing SystemVerilog, fighting Vivado's bloated 50GB corpse, bricking your FPGA at least once. If you think you're gonna copy-paste hex values from a repo and be gaming by Tuesday -- close this tab. You're the bird staring at the monitor. That's fine -- I'm also a bird -- but the difference is I KNOW I'm a bird and I'm telling you what the monitor looks like from inside the bird brain. This guide exists because real DMA firmware knowledge was scattered across 47-page UC threads, Discord servers that got nuked, pastebins that 404'd overnight, and gatekeepers who treat basic Verilog like state secrets. Ross Freeman invented the FPGA in 1984. He's been dead 37 years. You're standing on a dead genius's shoulders. Minimum respect is learning how the silicon actually works. Let's fucking go.
 
 ---
 
 ## **Table of Contents**
 
-### **Part 1: Foundational Concepts**
+### **Part 1: The Silicon Doesn't Care About Your Feelings**
 
 1.  [Introduction](#1-introduction)
-    *   [1.1 Purpose of the Guide](#11-purpose-of-the-guide)
-    *   [1.2 Target Audience](#12-target-audience)
-    *   [1.3 How to Use This Guide](#13-how-to-use-this-guide)
 2.  [Key Definitions](#2-key-definitions)
 3.  [Device Compatibility](#3-device-compatibility)
-    *   [3.1 Supported FPGA-Based Hardware](#31-supported-fpga-based-hardware)
-    *   [3.2 PCIe Hardware Considerations](#32-pcie-hardware-considerations)
-    *   [3.3 System Requirements](#33-system-requirements)
 4.  [Requirements](#4-requirements)
-    *   [4.1 Hardware](#41-hardware)
-    *   [4.2 Software](#42-software)
-    *   [4.3 Environment Setup](#43-environment-setup)
 5.  [Gathering Donor Device Information](#5-gathering-donor-device-information)
-    *   [5.1 Using Arbor for PCIe Device Scanning](#51-using-arbor-for-pcie-device-scanning)
-    *   [5.2 Extracting and Recording Device Attributes](#52-extracting-and-recording-device-attributes)
 6.  [Initial Firmware Customization](#6-initial-firmware-customization)
-    *   [6.1 Modifying Configuration Space](#61-modifying-configuration-space)
-    *   [6.2 Inserting the Device Serial Number (DSN)](#62-inserting-the-device-serial-number-dsn)
 7.  [Vivado Project Setup and Customization](#7-vivado-project-setup-and-customization)
-    *   [7.1 Generating Vivado Project Files](#71-generating-vivado-project-files)
-    *   [7.2 Modifying IP Blocks](#72-modifying-ip-blocks)
 
-### **Part 2: Intermediate Concepts and Implementation**
+### **Part 2: Your Device's Passport, and Why a Forged One Is Not a Personality**
 
 8.  [Advanced Firmware Customization](#8-advanced-firmware-customization)
-    *   [8.1 Configuring PCIe Parameters for Emulation](#81-configuring-pcie-parameters-for-emulation)
-    *   [8.2 Adjusting BARs and Memory Mapping](#82-adjusting-bars-and-memory-mapping)
-    *   [8.3 Emulating Device Power Management and Interrupts](#83-emulating-device-power-management-and-interrupts)
+    *   [8.1 Configuring PCIe Parameters](#81-configuring-pcie-parameters-for-emulation)
+    *   [8.2 BARs: The Host Rents You an Address, Not a Warehouse](#82-adjusting-bars-and-memory-mapping)
+    *   [8.3 Interrupts: Make Noise Like Real Hardware or Don't Pretend You're Alive](#83-emulating-device-power-management-and-interrupts)
 9.  [Emulating Device-Specific Capabilities](#9-emulating-device-specific-capabilities)
-    *   [9.1 Implementing Advanced PCIe Capabilities](#91-implementing-advanced-pcie-capabilities)
-    *   [9.2 Emulating Vendor-Specific Features](#92-emulating-vendor-specific-features)
-10. [Transaction Layer Packet (TLP) Emulation](#10-transaction-layer-packet-tlp-emulation)
-    *   [10.1 Understanding and Capturing TLPs](#101-understanding-and-capturing-tlps)
-    *   [10.2 Crafting Custom TLPs for Specific Operations](#102-crafting-custom-tlps-for-specific-operations)
+10. [Completions: Where Bad Tags Go to Die](#10-transaction-layer-packet-tlp-emulation)
 
-### **Part 3: Advanced Techniques and Optimization**
+### **Part 3: Prove It Works Before You Call It Firmware**
 
 11. [Building, Flashing, and Testing](#11-building-flashing-and-testing)
-    *   [11.1 Synthesis and Implementation](#111-synthesis-and-implementation)
-    *   [11.2 Flashing the Bitstream](#112-flashing-the-bitstream)
-    *   [11.3 Testing and Validation](#113-testing-and-validation)
-12. [Advanced Debugging Techniques](#12-advanced-debugging-techniques)
-    *   [12.1 Using Vivado's Integrated Logic Analyzer](#121-using-vivados-integrated-logic-analyzer)
-    *   [12.2 PCIe Traffic Analysis Tools](#122-pcie-traffic-analysis-tools)
-13. [Troubleshooting](#13-troubleshooting)
-    *   [13.1 Device Detection Issues](#131-device-detection-issues)
-    *   [13.2 Memory Mapping and BAR Configuration Errors](#132-memory-mapping-and-bar-configuration-errors)
-    *   [13.3 DMA Performance and TLP Errors](#133-dma-performance-and-tlp-errors)
-14. [Emulation Accuracy and Optimizations](#14-emulation-accuracy-and-optimizations)
-    *   [14.1 Techniques for Accurate Timing Emulation](#141-techniques-for-accurate-timing-emulation)
-    *   [14.2 Dynamic Response to System Calls](#142-dynamic-response-to-system-calls)
+12. [The ILA: Vivado's Tiny Black Box Recorder](#12-advanced-debugging-techniques)
+13. [Troubleshooting: When the Host Calls Your Device an Unknown Piece of Garbage](#13-troubleshooting)
+14. [Timing, CDC, and Other Ways to Lose Your Weekend](#14-emulation-accuracy-and-optimizations)
 15. [Best Practices for Firmware Development](#15-best-practices-for-firmware-development)
-    *   [15.1 Continuous Testing and Documentation](#151-continuous-testing-and-documentation)
-    *   [15.2 Managing Firmware Versioning](#152-managing-firmware-versioning)
-    *   [15.3 Security Considerations](#153-security-considerations)
 16. [Additional Resources](#16-additional-resources)
 17. [Contact Information](#17-contact-information)
 18. [Support and Contributions](#18-support-and-contributions)
-19. [DMA Advances & State of the Art (2024–2026)](#19-dma-advances--state-of-the-art-20242026)
+19. [DMA Advances & State of the Art (2024-2026)](#19-dma-advances-state-of-the-art-20242026)
 
 ---
 
-## **Part 1: Foundational Concepts**
+
+
+## **Part 1: The Silicon Doesn't Care About Your Feelings**
 
 ---
 
@@ -146,9 +140,11 @@ The overarching goal of this guide is to empower you with the knowledge and prac
 
 By progressing through this guide, you will gain proficiency in:
 *   Meticulously extracting identifying attributes and configuration details from a physical "donor" PCIe device.
-*   Modifying and extending existing open-source FPGA firmware frameworks (with a primary focus on the widely-used PCILeech-FPGA project) to adopt the identity of the donor device.
-*   Configuring and utilizing a professional FPGA development toolchain, centered around Xilinx Vivado, alongside essential code editing tools like Visual Studio Code.
-*   Developing a solid understanding of the PCIe architecture's layered model, the mechanics of DMA data transfers, and the nuances of crafting firmware that faithfully replicates hardware behavior at a low level.
+*   Modifying and extending existing open-source FPGA firmware frameworks to model a subset of a PCIe endpoint's configuration space and MMIO behavior.
+*   Configuring and utilizing the Xilinx Vivado FPGA development toolchain alongside Visual Studio Code.
+*   Developing a solid understanding of the PCIe architecture's layered model, the mechanics of DMA data transfers, and the constraints of modeling hardware behavior in an FPGA.
+
+> **What this guide does NOT deliver:** This guide teaches PCIe configuration-space modeling and generic BAR-backed MMIO behavior. It does not produce a functional clone of a NIC, NVMe controller, USB host controller, Wi-Fi adapter, or any other complex device. Real devices have proprietary register semantics, DMA descriptor engines, firmware protocols, radio/PHY/media behavior, and driver contracts that static config-space replication cannot satisfy. A Wi-Fi identity without a radio is an identity card, not a radio. An NVMe class code without an NVMe controller behind it gets you through enumeration but not through `nvme identify`. Know what you're building and what you're not.
 
 ### **1.2 Target Audience**
 
@@ -160,7 +156,7 @@ This guide is tailored for individuals who already possess a foundational to int
     *   **Vulnerability Researchers & Exploit Developers**: Those looking to explore hardware-level attack surfaces or develop proof-of-concept exploits leveraging DMA. Understanding of OS internals, memory management, and driver architecture is crucial.
     *   **Red Team Members**: Operators seeking advanced techniques for system access, persistence, and data exfiltration by leveraging direct hardware manipulation.
     *   **Digital Forensics & Incident Responders**: While this guide is offensively focused, understanding these techniques can aid in recognizing and analyzing sophisticated hardware-based attacks.
-*   **FPGA Enthusiasts & Advanced Hobbyists**: Individuals with prior FPGA project experience who are eager to tackle complex challenges like PCIe communication and hardware emulation. A willingness to delve into datasheets and technical specifications is key.
+*   **FPGA Enthusiasts & Advanced Hobbyists**: Individuals with prior FPGA project experience who are eager to tackle complex challenges like PCIe communication and hardware emulation. A willingness to dig into datasheets and technical specifications is key.
 
 **Prerequisite Knowledge (Recommended)**:
 *   Solid understanding of digital logic and computer architecture.
@@ -176,7 +172,7 @@ The learning curve can be steep, especially if PCIe or advanced FPGA concepts ar
 
 This guide is segmented into three logically progressing parts designed to build your knowledge incrementally:
 
-*   **Part 1: Foundational Concepts**: This initial part is crucial. It introduces the core terminology, the underlying principles of PCIe and DMA, the necessary hardware and software stack (including setup instructions for tools like Xilinx Vivado and the PCILeech-FPGA framework), and the initial procedures for acquiring vital information from your target "donor" device and making basic firmware modifications. It is strongly advised to work through this part sequentially and thoroughly.
+*   **Part 1: Foundational Concepts**: This initial part is crucial. It introduces the core terminology, the underlying principles of PCIe and DMA, the necessary hardware and software stack (including setup instructions for tools like Xilinx Vivado and the PCILeech-FPGA framework), and the initial procedures for acquiring vital information from your target "donor" device and making basic firmware modifications. You should work through this part sequentially and thoroughly.
 *   **Part 2: Intermediate Concepts and Implementation**: (Forthcoming sections) Building on the foundation, this part will guide you through more advanced firmware customizations. Topics will include fine-tuning PCIe operational parameters, emulating device-specific registers and capabilities (such as power management states and Message Signaled Interrupts - MSI/MSI-X), and gaining an initial understanding of constructing and interpreting Transaction Layer Packets (TLPs).
 *   **Part 3: Advanced Techniques and Optimization**: (Forthcoming sections) The final part will explore sophisticated debugging methodologies (including the use of Integrated Logic Analyzers - ILAs and external PCIe protocol analyzers), techniques for optimizing firmware performance and emulation accuracy, comprehensive troubleshooting for common and complex issues, and a critical discussion on best practices, particularly focusing on the security implications of developing and deploying emulated PCIe devices.
 
@@ -197,7 +193,7 @@ A solid grasp of the following terminology is essential for navigating the compl
 
 *   **DMA (Direct Memory Access)**:
     *   **Definition**: A fundamental feature of modern computer architectures that allows hardware peripherals (like network cards, GPUs, or your FPGA-based emulated device) to read from and write to the main system memory (RAM) directly, without involving the Central Processing Unit (CPU) for every byte transferred.
-    *   **Significance**: DMA is crucial for high-performance I/O operations. By offloading data transfer tasks from the CPU, it frees up the CPU to perform other computations, significantly improving overall system throughput and efficiency. In the context of this guide, your FPGA will leverage DMA to interact with the host system's memory, which is a powerful capability often targeted in security research and red teaming.
+    *   **Significance**: DMA is crucial for high-performance I/O operations. By offloading data transfer tasks from the CPU, it frees up the CPU to perform other computations, significantly improving overall system throughput and efficiency. For this guide, your FPGA will leverage DMA to interact with the host system's memory, which is a powerful capability.
 
 *   **PCIe (Peripheral Component Interconnect Express)**:
     *   **Definition**: A high-speed serial computer expansion bus standard designed to replace older bus standards like PCI, PCI-X, and AGP. It uses a point-to-point topology, with separate serial links connecting each device to the root complex (typically part of the chipset or CPU). Communication occurs via packets.
@@ -212,7 +208,7 @@ A solid grasp of the following terminology is essential for navigating the compl
     *   **Significance**: When the host system enumerates a PCIe device, it reads the BARs to determine the device's memory and I/O requirements, then allocates and programs these BARs with the actual base addresses in the system's physical address map. Your emulated device must accurately define its BARs to match the donor device so that the host OS and drivers can interact with it correctly.
 
 *   **FPGA (Field-Programmable Gate Array)**:
-    *   **Definition**: An integrated circuit (IC) that can be configured by a designer or customer after manufacturing – hence "field-programmable." FPGAs contain an array of programmable logic blocks and a hierarchy of reconfigurable interconnects that allow the blocks to be "wired together" to implement custom digital logic circuits.
+    *   **Definition**: An integrated circuit (IC) that can be configured by a designer or customer after manufacturing -- hence "field-programmable." FPGAs contain an array of programmable logic blocks and a hierarchy of reconfigurable interconnects that allow the blocks to be "wired together" to implement custom digital logic circuits.
     *   **Significance**: FPGAs are the core hardware used in this guide. Their reconfigurable nature makes them ideal for emulating other hardware devices, as you can define the precise logic and interfaces required to mimic the donor device's PCIe presence and behavior.
 
 *   **MSI/MSI-X (Message Signaled Interrupts / Message Signaled Interrupts Extended)**:
@@ -247,6 +243,26 @@ A solid grasp of the following terminology is essential for navigating the compl
     *   **Definition**: The final configuration file that is loaded onto an FPGA to program its logic blocks and interconnects, thereby implementing your custom hardware design. It's the compiled output from the FPGA development tools (like Xilinx Vivado).
     *   **Significance**: Generating and flashing the correct bitstream is the ultimate step in deploying your custom firmware onto the FPGA.
 
+*   **IOMMU (Input-Output Memory Management Unit)** -- Intel VT-d / AMD-Vi:
+    *   **Definition**: A hardware unit that provides address translation and access control for DMA-capable devices, analogous to how a CPU's MMU protects process memory. Each PCIe device can be assigned a set of page tables (a domain) limiting which physical addresses it can read or write.
+    *   **Significance**: When IOMMU is enabled and properly configured, a DMA device cannot access arbitrary system memory -- it can only reach addresses mapped in its domain. A device hitting an unmapped address generates a translation fault. This is the primary hardware defense against unauthorized DMA. FACEIT and EAC competitive modes require IOMMU to be enabled. Vanguard's optional Pre-Check mode requires it.
+
+*   **ACS (Access Control Services)**:
+    *   **Definition**: A PCIe capability that controls peer-to-peer routing between devices. ACS can block downstream devices from sending TLPs directly to each other, forcing all traffic through the root complex.
+    *   **Significance**: DMA cards connected via Thunderbolt or behind a PCIe switch need ACS enforcement to prevent peer-to-peer DMA bypass of IOMMU. FACEIT's IOMMU requirement typically also requires ACS to be enabled and enforced.
+
+*   **VFIO (Virtual Function I/O)**:
+    *   **Definition**: A Linux kernel framework that exposes direct device access to userspace through IOMMU-protected memory mappings. Used by QEMU/KVM for device passthrough to virtual machines.
+    *   **Significance**: VFIO is the Linux mechanism for attaching an IOMMU domain to a device. When you see "IOMMU groups" in `lspci -vvv`, what you're seeing is the VFIO grouping. Automated firmware generation tools use VFIO to dump donor device config space from userspace without a kernel driver.
+
+*   **TOCTOU (Time-of-Check, Time-of-Use)**:
+    *   **Definition**: A class of race condition where a value is validated ("check") and then used ("use") with a gap between the two operations allowing the value to change. In DMA contexts, TOCTOU attacks exploit the window between when a hypervisor or IOMMU validates a DMA buffer and when the device actually reads/writes it.
+    *   **Significance**: Modern DMA defense research (DMAArmor, Deferred DMA Attack) focuses on eliminating TOCTOU windows in DMA buffer lifetime management. A device that passes validation for a read to address X, then has its mapping revoked before the actual TLP arrives, creates a TOCTOU vulnerability.
+
+*   **VMD (Volume Management Device)**:
+    *   **Definition**: An Intel chipset feature that presents NVMe SSDs behind a PCIe bridge called a VMD controller. The OS sees the VMD controller rather than the individual NVMe devices behind it.
+    *   **Significance**: A DMA firmware trick circa 2024-2025 was to present as an NVMe device hidden behind Intel VMD, hoping anti-cheat would only enumerate the VMD controller and not drill down. Vanguard now enumerates through VMD (confirmed May 2025). Do not rely on VMD as a hiding mechanism.
+
 ---
 
 ## **3. Device Compatibility**
@@ -255,35 +271,40 @@ Achieving successful and accurate PCIe device emulation hinges on ensuring your 
 
 ### **3.1 Supported FPGA-Based Hardware**
 
-While this guide provides a generic methodology adaptable to various FPGA-based DMA hardware, our primary examples and specific instructions will focus on **Xilinx 7-series FPGAs**, commonly found in open-source DMA boards due to their balance of performance and accessibility. The **Squirrel DMA (35T)** card is highlighted due to its popularity and well-documented compatibility with the PCILeech-FPGA framework.
+While this guide provides a generic methodology adaptable to various FPGA-based DMA hardware, our primary examples and specific instructions will focus on **Xilinx 7-series FPGAs**, commonly found in open-source DMA boards due to their balance of performance and accessibility.
 
-The core principles and techniques for customizing the PCIe IP core and developing hardware description language (HDL) logic are broadly applicable to the following FPGA families and specific boards:
+The core principles and techniques for customizing the PCIe IP core and developing HDL code are broadly applicable to the following FPGA families:
 
-*   **Squirrel (Artix-7 35T)**
-    *   **Description**: A widely available and cost-effective FPGA-based DMA device featuring the Xilinx Artix-7 35T FPGA. It offers sufficient logic resources and memory for standard memory acquisition tasks and a wide range of basic to intermediate device emulation projects. It's an excellent starting point for those new to FPGA-based DMA.
-    *   **Key Features**: Artix-7 offers a good performance-to-cost ratio, making it suitable for educational and research purposes.
-*   **Enigma-X1 (Artix-7 75T)**
-    *   **Description**: A mid-tier FPGA offering enhanced logic and memory resources compared to the 35T, typically based on the Xilinx Artix-7 75T FPGA. This provides greater flexibility for more complex emulation scenarios, larger memory-mapped regions, or more intricate DMA operations that require additional FPGA fabric.
-    *   **Key Features**: Increased logic cells and Block RAM (BRAM) enable more sophisticated designs.
-*   **ZDMA (Artix-7 100T)**
-    *   **Description**: A higher-performance Artix-7 100T-based FPGA, optimized for more demanding memory interactions and extensive reads/writes. This board is suitable for large-scale DMA solutions, high-throughput emulation, or projects that require significant on-chip memory.
-    *   **Key Features**: The 100T variant provides a substantial upgrade in resources, ideal for pushing the boundaries of emulation.
-*   **Kintex-7 (K325T, K410T, etc.)**
-    *   **Description**: Representing an advanced tier, Kintex-7 FPGAs (e.g., K325T, K410T) offer robust capabilities for highly complex projects, large-scale DMA solutions, and applications requiring higher PCIe lane counts or speeds (e.g., Gen3 x8/x16). While more expensive, they provide significantly more logic, DSP slices, and memory, enabling the emulation of highly sophisticated and demanding donor devices.
-    *   **Key Features**: High-performance transceivers for faster PCIe generations, abundant logic and memory resources for complex designs.
+*   **Squirrel / Screamer (Artix-7 35T)** -- entry-level, USB-C, sufficient logic for standard memory acquisition and basic emulation. Most common starting point.
+*   **Enigma-X1 (Artix-7 75T)** -- mid-tier, more logic cells and BRAM for complex emulation.
+*   **ZDMA (Artix-7 100T)** -- higher-performance, Thunderbolt, 1000+ MB/s, most on-chip resources in the Artix-7 line.
+*   **Kintex-7 (K325T, K410T, etc.)** -- advanced tier, higher PCIe lane counts and speeds (Gen3 x8/x16), significantly more logic and DSP slices.
 
-> **Newer 7‑series boards that ship PCILeech‑compatible firmware (2024–2026):**
-> *   **CaptainDMA** (35T / 75T / 100T / 4.1th / **M.2**) — now a first‑class target in `ufrisk/pcileech-fpga` (see `pcileech-fpga/CaptainDMA/readme.md`). Most variants flash via the **WCH CH347 / CH347_OpenOCD** tool over an integrated update port; the M.2 uses a separate M2‑FW flash module.
-> *   **IMMORTAL DMA** (XC7A35T, USB‑C) — small form‑factor Artix‑7 card, ~275 MB/s.
-> *   **M.2 form factor boards** (CaptainDMA M.2, generic M.2 35T) — the current "stealth" trend: sit on an M.2/NGFF slot or via an M.2→PCIe cable, smaller physical footprint than a full‑height card.
-> *   **Heino2 / Ditto (MITM passthrough)** — not endpoint emulators but **man‑in‑the‑middle** PCIe interposers: a donor device is passed through and its traffic is observed/modified, giving genuine device behavior by construction (used to defeat enumeration‑based detection).
+> **Newer 7-series boards that ship PCILeech-compatible firmware (2024-2026):**
+> *   **CaptainDMA** (35T / 75T / 100T / 4.1th / **M.2**)  --  flashes via WCH CH347 / CH347_OpenOCD over an integrated update port, no separate JTAG dongle required. The M.2 100T variant pushes ~220 MB/s over USB-C.
+> *   **Screamer / Squirrel** (35T)  --  the original workhorse boards. USB-C, ~190 MB/s.
+> *   **IMMORTAL DMA** (XC7A35T, USB-C)  --  compact Artix-7 card, ~275 MB/s.
+> *   **M.2 form factor**  --  sits on an M.2/NGFF slot or via an M.2-to-PCIe cable. Smaller footprint than a full-height card. Available from multiple PCB vendors.
+> *   **MITM passthrough**  --  not endpoint emulators but man-in-the-middle PCIe interposers: a real donor device is passed through and its traffic is observed/modified, giving genuine device behavior by construction because the config space bytes come from actual silicon. Build your own or don't bother  --  anyone selling pre-built interposers on Discord is a scammer.
 >
-> **Beyond 7‑series (see companion repo [PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)):**
-> *   **Xilinx UltraScale+ (Kintex/Virtex UltraScale+)** with the **Gen3/Gen4** integrated block (PCIe4C/PCIE4CE, PG213) — moves you from Gen2 (7‑series ceiling) to **Gen3 x4/x8 and Gen4 x4/x8**.
-> *   **Xilinx Versal ACAP** (Prime/Premium) with the **Gen4/Gen5** DMA & Bridge Subsystem (PG344) — **Gen5** capability for maximum throughput.
-> *   **Wupper** (Nikhef/CERN FELIX) — a proven open‑source **PCIe Gen3/Gen4/Gen5 DMA engine** ported to Virtex‑7, Kintex UltraScale, Virtex UltraScale+, and Versal; a strong base if you outgrow the PCILeech 7‑series pipeline.
+> **Beyond 7-series:**
+> *   **Xilinx UltraScale+ (Kintex/Virtex UltraScale+)** with the **Gen3/Gen4** integrated block (PCIe4C/PCIE4CE, PG213) -- moves you from Gen2 (7-series ceiling) to **Gen3 x4/x8 and Gen4 x4/x8**.
+> *   **Xilinx Versal ACAP** (Prime/Premium) with the **Gen4/Gen5** DMA & Bridge Subsystem (PG344) -- **Gen5** capability for maximum throughput.
+> *   **Wupper** (Nikhef/CERN FELIX) -- a proven open-source **PCIe Gen3/Gen4/Gen5 DMA engine** ported to Virtex-7, Kintex UltraScale, Virtex UltraScale+, and Versal; a strong base if you outgrow the PCILeech 7-series pipeline.
 
 **Important Note on FPGA Families**: While the principles are similar, specific IP core configurations and clocking structures may vary slightly between different Xilinx 7-series FPGAs (Artix-7, Kintex-7, Zynq-7000 PS/PL). Always refer to the specific board's documentation and the Xilinx PCIe IP Core user guides for your chosen FPGA family. The PCILeech-FPGA project often provides board-specific Tcl scripts and source files to simplify this process.
+
+**Supported scope for this guide:**
+
+- **Target hardware:** Xilinx Artix-7 (35T, 75T, 100T), Kintex-7 (K325T, K410T) FPGAs using the 7-series Integrated Block for PCI Express (PG054)
+- **PCIe generation:** Gen2 x1/x4. The 7-series hard block does not support Gen3 or higher
+- **Toolchain:** Xilinx Vivado 2023.x or later, WebPACK edition (free)
+- **Config space:** Conventional 256-byte configuration space (offsets 0x00-0xFF). Extended capabilities (offsets >= 0x100) are not covered by the baseline `.coe` workflow
+- **Interface:** AXI4-Stream user interface to the PCIe hard block, as generated by Vivado Tcl scripts
+- **Verified host platforms:** 64-bit Windows 10/11, 64-bit Ubuntu 20.04/22.04 LTS
+- **What's not covered:** Gen3/Gen4/Gen5 (requires UltraScale+ or Versal), extended configuration space emulation, full device-class behavioral modeling (NIC DMA rings, NVMe command queues, USB transfer descriptors), radio/PHY/media-layer emulation, bitstream encryption, formal verification
+
+> **⚠️ Cheap M.2-to-PCIe adapters:** Those $8 adapter boards from AliExpress will destroy your hardware. They print CE, FCC, and RoHS logos on the silkscreen like it means something  --  it doesn't. Nobody verified those marks. Nobody tested that board. That CE mark was applied by the same person who misspelled "PCI Express" in the listing title. The factory that assembled it doesn't have a compliance department, doesn't own a spectrum analyzer, and has never filed a RoHS declaration with any regulatory body. That CE-FCC-RoHS trinity printed on the solder mask is just a sticker. A prayer. A lie printed in white silkscreen on a PCB that will arc your 12V rail to ground because the trace clearance is whatever the autorouter decided looked fine on a Friday afternoon. There is no polyfuse. There is no ESD protection. There is nobody to sue when your motherboard catches fire. You saved $12 and lost a $200 board. Buy from a vendor that publishes actual schematics and lists real protection components with DigiKey part numbers. If the listing photo is an AI-upscaled render of a green rectangle with no visible component markings, close the tab. Electrical fires are not a debugging tool.
 
 ### **3.2 PCIe Hardware Considerations**
 
@@ -373,58 +394,26 @@ This section outlines the essential hardware and software components, along with
 
 ### **4.3 Environment Setup**
 
-A clean and correctly configured development environment is crucial to avoid common pitfalls and ensure a smooth workflow.
+#### **4.3.1 Install Vivado Without Losing Your Mind**
 
-#### **4.3.1 Install Xilinx Vivado Design Suite**
+Download the latest Vivado that supports 7-series from [xilinx.com](https://www.xilinx.com/support/download.html). During install, **only select "7 Series" devices** unless you enjoy downloading 50 GB of Kintex UltraScale+ support you will never use. Select "Design Tools" and "Programming & Debugging" components. That is it. The installer will take an hour. Go touch grass.
 
-**Steps**:
-1.  **Visit the Xilinx (AMD) Vivado Download Page**: [https://www.xilinx.com/support/download.html](https://www.xilinx.com/support/download.html).
-2.  **Download the Appropriate Version**: Select the latest stable version of Vivado that is compatible with your operating system and, importantly, with your specific FPGA device (e.g., Artix-7, Kintex-7). Check the Vivado release notes for device support.
-3.  **Run the Installer**: Execute the downloaded installer and follow the on-screen instructions carefully.
-4.  **Select Necessary Components**: During installation, you will be prompted to select which device families to install. **Crucially, select the device family corresponding to your FPGA board (e.g., "7 Series" for Artix-7/Kintex-7).** This saves significant disk space compared to installing all families. Ensure you select the "Design Tools" (Synthesis, Implementation) and "Programming & Debugging" components.
-5.  **Launch Vivado**: After installation, launch Vivado to confirm it opens without errors and that licenses (if applicable) are correctly configured.
+#### **4.3.2 VS Code + Verilog Extension**
 
-#### **4.3.2 Install Visual Studio Code**
+Install [VS Code](https://code.visualstudio.com/), then add the "Verilog-HDL/SystemVerilog" extension (mshr-h). Syntax highlighting. Linting. Done.
 
-**Steps**:
-1.  **Visit the Visual Studio Code Download Page**: [https://code.visualstudio.com/](https://code.visualstudio.com/).
-2.  **Download and Install**: Download the installer for your operating system and follow the standard installation prompts.
-3.  **Install Extensions for HDL Support**: Once VS Code is installed, open it and navigate to the Extensions view (Ctrl+Shift+X or Cmd+Shift+X). Search for and install relevant extensions for Verilog/SystemVerilog, such as:
-    *   **Verilog-HDL/SystemVerilog** (by mshr-h)
-    *   **VHDL** (if you also work with VHDL)
-    These extensions provide syntax highlighting, linting, and other helpful features.
+#### **4.3.3 Clone the Source**
 
-#### **4.3.3 Clone the PCILeech-FPGA Repository**
+```bash
+git clone https://github.com/ufrisk/pcileech-fpga.git
+cd pcileech-fpga
+```
 
-This repository contains the base firmware structure and scripts you'll be modifying.
+Navigate into the board-specific subdirectory for your hardware (e.g., `pcileech-squirrel-35t`). The project structure from here is: `src/` holds the SystemVerilog, `ip/` holds `.xci` Xilinx IP cores, and the Vivado `.tcl` scripts in the board root do project generation and building.
 
-**Steps**:
-1.  **Open a Terminal or Command Prompt**: (e.g., Git Bash on Windows, Terminal on Linux).
-2.  **Navigate to Your Desired Directory**: Choose a location where you want to store your projects.
-    ```bash
-    cd ~/Projects/ # On Linux/macOS
-    cd C:\Users\YourUsername\Documents\Projects\ # On Windows
-    ```
-3.  **Clone the Repository**:
-    ```bash
-    git clone https://github.com/ufrisk/pcileech-fpga.git
-    ```
-4.  **Navigate to the Cloned Directory**:
-    ```bash
-    cd pcileech-fpga
-    ```
-    This will be your main project directory. The PCILeech-FPGA project often contains subdirectories for different board variants (e.g., `pcileech-artix-7-50t`, `pcileech-squirrel-35t`). You will navigate into the relevant board-specific directory for your particular hardware.
+#### **4.3.4 Use Dedicated Hardware**
 
-#### **4.3.4 Set Up a Clean Development Environment**
-
-**Recommendation**: Always work in an isolated or dedicated environment, especially when dealing with low-level hardware and potential security implications.
-
-**Steps**:
-1.  **Use a Dedicated Development Machine or Virtual Machine**:
-    *   **Physical Machine**: If possible, use a separate physical computer for your FPGA development and testing. This prevents accidental system instability or security risks on your primary machine.
-    *   **Virtual Machine (VM)**: A VM can be a good option for isolating the development environment. However, direct PCIe passthrough (PCIe Hotplug or VT-d passthrough) to the VM is generally required for the FPGA card to be detected and operate correctly, which can be complex to configure and may still expose the host if not done carefully. For initial tool installation and code editing, a VM is perfectly fine.
-2.  **Minimize Background Applications**: Ensure no other resource-intensive applications are running that might interfere with Vivado's performance during synthesis and implementation.
-3.  **Disable Conflicting Software**: Temporarily disable any anti-virus, firewall, or security software that might interfere with low-level hardware access or JTAG communication during development and testing. Remember to re-enable them when you're done with your work.
+Do not develop DMA firmware on your gaming PC. Do not use a VM with PCIe passthrough for your first build. Use a separate physical machine where you can disable IOMMU, Secure Boot, and any kernel DMA protection without worrying about bricking something you care about. This is not a suggestion.
 
 ---
 
@@ -434,77 +423,13 @@ Accurate device emulation hinges on meticulously extracting and replicating crit
 
 ### **5.1 Using Arbor for PCIe Device Scanning**
 
-**Arbor** is a robust and user-friendly tool designed for in-depth scanning of PCIe devices. It provides detailed insights into the configuration space of connected hardware, making it an invaluable resource for extracting the necessary information for device emulation.
+Arbor (MindShare) is the tool for extracting donor device configuration space. It shows you every register, every capability, every BAR in decoded form. Alternatives: `lspci -vvv` on Linux, Telescan PE (Teledyne LeCroy, free with registration), or Windows Device Manager for basic VID/DID checks.
 
-#### **5.1.1 Install Arbor**
+#### **5.1.1 Install and Scan**
 
-To begin utilizing Arbor for device scanning, you must first install the software on your system.
+Download Arbor from [mindshare.com](https://www.mindshare.com/) (requires account). Install it. Launch it. Click Local System > Scan. It enumerates every PCIe device on your bus. Find your donor by matching vendor name or VID/DID. Click it to view its full configuration space.
 
-**Steps:**
-
-1.  **Visit the Arbor Download Page:**
-    *   Navigate to the official MindShare website ([https://www.mindshare.com/](https://www.mindshare.com/)) using your preferred web browser. You'll need to find their "Software" or "Downloads" section to locate Arbor.
-    *   Ensure you are accessing the site directly to avoid any malicious redirects.
-2.  **Create an Account (if required):**
-    *   Arbor may require you to create a user account to access the download links.
-    *   Provide the necessary information, such as your name, email address, and organization.
-    *   Verify your email if prompted, to activate your account.
-3.  **Download Arbor:**
-    *   Once logged in, locate the download section for Arbor.
-    *   Select the version compatible with your operating system (e.g., Windows 10/11 64-bit).
-    *   Click the **Download** button and save the installer to a known location on your computer.
-4.  **Install Arbor:**
-    *   Locate the downloaded installer file (e.g., `ArborSetup.exe`).
-    *   Right-click the installer and select **Run as administrator** to ensure it has the necessary permissions.
-    *   Follow the on-screen instructions to complete the installation process.
-        *   Accept the license agreement.
-        *   Choose the installation directory.
-        *   Opt to create desktop shortcuts if desired.
-5.  **Verify Installation:**
-    *   Upon completion, ensure that Arbor is listed in your Start Menu or on your desktop.
-    *   Launch Arbor to confirm it opens without errors.
-
-#### **5.1.2 Scan PCIe Devices**
-
-With Arbor installed, you can proceed to scan your system for connected PCIe devices.
-
-**Steps:**
-
-1.  **Launch Arbor:**
-    *   Double-click the Arbor icon on your desktop or find it via the Start Menu.
-    *   If prompted by User Account Control (UAC), allow the application to make changes to your device.
-2.  **Navigate to the Local System Tab:**
-    *   In the Arbor interface, locate the navigation pane or tabs.
-    *   Click on **Local System** to access tools for scanning the local machine.
-3.  **Scan for PCIe Devices:**
-    *   Look for a **Scan** or **Rescan** button, typically located at the top or bottom of the interface.
-    *   Click **Scan/Rescan** to initiate the detection process.
-    *   Wait for the scanning process to complete; this may take a few moments depending on the number of devices connected.
-4.  **Review Detected Devices:**
-    *   Once the scan is complete, Arbor will display a list of all detected PCIe devices.
-    *   The devices are usually listed with their names, device IDs, and other identifying information.
-
-#### **5.1.3 Identify the Donor Device**
-
-Identifying the correct donor device is crucial for accurate emulation.
-
-**Steps:**
-
-1.  **Locate Your Donor Device in the List:**
-    *   Scroll through the list of devices detected by Arbor.
-    *   Look for the device matching the make and model of your donor hardware.
-    *   Devices may be listed by their vendor names, device types, or function.
-2.  **Verify Device Details:**
-    *   Click on the device to select it.
-    *   Confirm that the **Device ID** and **Vendor ID** match those of your donor device.
-        *   **Tip:** These IDs are typically found in the device's documentation or on the manufacturer's website. For common devices, a quick web search for "\[Device Name] Vendor ID Device ID" often yields results.
-3.  **View Detailed Configuration:**
-    *   With the device selected, find and click on an option like **View Details** or **Properties**.
-    *   This will open a detailed view showing the device's configuration space and capabilities.
-4.  **Cross-Reference with Physical Hardware:**
-    *   If multiple similar devices are listed, cross-reference the **Slot Number** or **Bus Address** with the physical slot where the donor device is installed. This helps confirm you're analyzing the correct hardware.
-
-#### **5.1.4 Capture Device Data**
+#### **5.1.2 The Data You Actually Need**
 
 Extracting detailed information from the donor device is essential for accurate emulation.
 
@@ -810,119 +735,18 @@ With the firmware files updated to reflect the donor device's critical identific
 
 ### **7.1 Generating Vivado Project Files**
 
-Vivado, the Xilinx (AMD) development suite, uses Tcl (Tool Command Language) scripts to automate project creation, add source files, and configure project settings. By running these scripts provided with the PCILeech-FPGA framework, you ensure that your Vivado project is correctly set up for your target FPGA board.
+Vivado uses Tcl scripts to automate project creation. The PCILeech-FPGA repo ships one per board. Run it. Don't click around the GUI trying to add source files manually. You will miss an IP core dependency and spend three hours debugging a black-box netlist that never got generated.
 
-#### **7.1.1 Open Vivado**
+Open Vivado. Open the Tcl Console (`Window > Tcl Console`). If you need directions to find the Tcl Console, stop here and spend twenty minutes becoming friends with Vivado before it becomes your landlord.
 
-Starting with a fresh session of Vivado ensures that no lingering settings or open projects from previous sessions interfere with your current work.
-
-**Steps:**
-
-1.  **Launch Vivado:**
-    *   Find the Vivado application icon in your Start Menu (Windows) or Applications folder (Linux/macOS).
-    *   Click to open it.
-2.  **Select the Correct Version:**
-    *   If you have multiple Vivado versions installed, ensure you are launching the one compatible with your FPGA board and the PCILeech-FPGA project (as noted in Section 4.3.1, a recent stable version like Vivado 2023.x is recommended).
-3.  **Wait for the Startup Screen:**
-    *   Allow Vivado to fully initialize and present its welcome screen or project dashboard before proceeding.
-
-#### **7.1.2 Access the Tcl Console**
-
-The Tcl Console within Vivado is your primary interface for executing scripts and direct commands. This is where you will run the project generation scripts.
-
-**Steps:**
-
-1.  **Open the Tcl Console:**
-    *   In the Vivado interface, navigate to the menu bar.
-    *   Click on **Window** > **Tcl Console**.
-    *   The Tcl Console pane will typically appear at the bottom of the Vivado window.
-2.  **Adjust Console Size (Optional):**
-    *   You can drag the console's top border to resize it, making it taller for better visibility of commands and output.
-3.  **Clear Previous Commands (Optional but Recommended):**
-    *   If there are any previous commands or messages, you can right-click within the console and select "Clear Console" for a clean start.
-
-#### **7.1.3 Navigate to the Project Directory**
-
-Before running the Tcl script, you must ensure that the Tcl Console's current working directory is set to the correct location where your board-specific PCILeech-FPGA project scripts reside.
-
-**For Squirrel DMA (Artix-7 35T) or similar boards:**
-
-**Typical Path (after cloning `pcileech-fpga` and navigating to your board variant):**
+```tcl
+cd C:/path/to/pcileech-fpga/pcileech-squirrel-35t
+source vivado_generate_project_squirrel.tcl -notrace
 ```
-C:/Users/YourUsername/Documents/pcileech-fpga/pcileech-squirrel-35t/  # On Windows
-~/Projects/pcileech-fpga/pcileech-squirrel-35t/  # On Linux/macOS
-```
-*Note: Replace `<your_board_variant>` with the actual name of the subdirectory for your board (e.g., `pcileech-squirrel-35t`, `pcileech-artix-7-50t`).*
 
-**Steps:**
+Replace `squirrel` with your board variant. The `-notrace` flag suppresses the firehose of Tcl debug output. The script creates the `.xpr` project file, adds all SystemVerilog sources, adds Xilinx IP core configs (`.xci`), adds XDC constraints, and configures project settings. If it fails with "file not found," your checkout is wrong  --  do not begin randomly editing HDL to compensate for a missing generated IP core.
 
-1.  **Set the Working Directory in Tcl Console:**
-    *   In the Vivado Tcl Console, enter the `cd` command followed by the full path to your board's project directory.
-    *   **Example (Windows):**
-        ```tcl
-        cd C:/Users/YourUsername/Documents/pcileech-fpga/pcileech-squirrel-35t/
-        ```
-    *   **Example (Linux/macOS):**
-        ```tcl
-        cd ~/Projects/pcileech-fpga/pcileech-squirrel-35t/
-        ```
-    *   *Self-correction tip: Use forward slashes (`/`) even on Windows for Tcl paths.*
-2.  **Verify the Directory Change:**
-    *   To confirm you are in the correct directory, enter `pwd` (print working directory) in the Tcl Console.
-    *   The console should display the full path you just set, confirming the change.
-
-#### **7.1.4 Generate the Vivado Project**
-
-Running the appropriate Tcl script specific to your FPGA board will automate the entire project setup process within Vivado. This includes creating the project, adding all necessary source files (HDL, constraints), and configuring core project settings.
-
-**Steps:**
-
-1.  **Run the Tcl Script:**
-    *   Enter the `source` command followed by the name of the project generation script for your board. The PCILeech-FPGA project typically provides these scripts in the main board directory.
-    *   **For Squirrel (Artix-7 35T) (and similar Artix-7 boards):**
-        ```tcl
-        source vivado_generate_project_squirrel.tcl -notrace
-        ```
-    *   **For Enigma-X1 (Artix-7 75T):**
-        ```tcl
-        source vivado_generate_project_enigma_x1.tcl -notrace
-        ```
-    *   **For ZDMA (Artix-7 100T):**
-        ```tcl
-        source vivado_generate_project_100t.tcl -notrace
-        ```
-    *   The `-notrace` option prevents verbose output for every single Tcl command, keeping the console cleaner.
-2.  **Wait for Script Completion:**
-    *   The script will execute many commands in sequence. This process can take several minutes, depending on your system's performance and the complexity of the project.
-    *   Monitor the Tcl Console for progress messages. The script will:
-        *   Create a new Vivado project (`.xpr` file) in your current directory.
-        *   Add all SystemVerilog/Verilog source files (`.sv`, `.v`).
-        *   Add Xilinx IP core configurations (`.xci`).
-        *   Add XDC (Xilinx Design Constraints) files.
-        *   Potentially configure various project settings.
-    *   **Address Any Errors**: If any errors occur (e.g., "file not found," "invalid command"), the script will usually stop. Review the error message, correct the underlying issue (e.g., incorrect path, missing file), and re-run the script.
-3.  **Confirm Project Generation:**
-    *   Upon successful completion, the Tcl Console will typically indicate that the project has been created, and you should see the new project files (e.g., `pcileech_squirrel_top.xpr`) and associated directories (e.g., `pcileech_squirrel_top.runs`, `pcileech_squirrel_top.ip`) generated in your project directory.
-
-#### **7.1.5 Open the Generated Project**
-
-Now that the Vivado project files have been successfully generated by the Tcl script, you can open the project within the Vivado GUI for further inspection and customization.
-
-**Steps:**
-
-1.  **Open the Project:**
-    *   In Vivado, click **File** > **Open Project**.
-    *   Navigate to your project directory (the same one you set in the Tcl Console in Section 7.1.3).
-2.  **Select the Project File:**
-    *   Locate and select the Vivado project file (`.xpr` extension) that corresponds to your board.
-    *   **For Squirrel:** The file will typically be named `pcileech_squirrel_top.xpr`.
-    *   Click on the `.xpr` file to select it.
-3.  **Click Open:**
-    *   Vivado will load the project, displaying the design hierarchy, source files, IP Integrator block design (if used), and various design views. This may take a moment.
-4.  **Verify Project Contents:**
-    *   In the **Project Manager** window (typically on the left), expand the **Sources** pane.
-    *   Ensure that all expected source files (Verilog/SystemVerilog, XDC, IP cores) are listed and that the design hierarchy looks correct.
-    *   Check the **Messages** pane (bottom) for any warnings or critical warnings that appear upon opening the project, as these might indicate potential issues.
+After the script finishes, open the generated `.xpr` in Vivado (`File > Open Project`). Expand the Sources pane. Verify all expected files are present. Check the Messages pane for critical warnings. You should see `pcie_7x_0.xci` under the IP section  --  that is the PCIe hard block you will customize next.
 
 ### **7.2 Modifying IP Blocks**
 
@@ -945,7 +769,23 @@ The PCIe IP core is instantiated as an IP block within your Vivado project. You'
 3.  **Wait for IP Settings to Load:**
     *   The IP customization interface may take a few moments to initialize and populate all its settings. Ensure that all options and tabs are fully loaded and responsive before you begin making changes.
 
-#### **7.2.2 Customize Device IDs and BARs within the IP Core**
+#### **7.2.2 Config-space ownership: who owns what**
+
+Not every config-space field is set by editing a SystemVerilog register. The Xilinx 7-series PCIe hard block owns some fields at IP generation time, some are status outputs, and some are gated through the user-logic config-management interface. Guessing where VID/DID comes from is how you spend three hours changing a `.sv` file that the core ignores.
+
+| Field group | Owner | Where to set it | Verification |
+|---|---|---|---|
+| VID/DID, subsystem IDs, revision, class code | PCIe IP core `.xci` or config-management HDL (depends on fork) | IP GUI (IDs tab) OR `pcileech_pcie_cfg_a7.sv`  --  find which path your fork uses | Host reads offsets `0x00`-`0x0B` after enumeration |
+| BAR type, size, prefetchable | PCIe IP core `.xci` | IP GUI (BARs tab) | All-ones BAR sizing probe after enumeration |
+| Command/Status register | IP core + user logic status inputs | IP GUI + config-management path | Write patterns to validate RW/RO/RW1C behavior |
+| Capability pointer (offset `0x34`) | Depends on capability chain implementation | IP GUI for core-generated capabilities; user logic for custom | Capability chain traversal from offset `0x34` |
+| Conventional capabilities (PM, MSI, PCIe) | Core-generated or user-defined per capability | IP GUI enables the structure; user logic handles register behavior | Read/write/functional tests per capability |
+| Extended capabilities (DSN, AER, etc.) | Explicit user implementation required | Custom HDL + full 4 KB config-space BRAM | Accesses at offsets >= `0x100` |
+| MMIO BAR behavior | User logic (`bar_controller`) | `pcileech_tlps128_bar_controller.sv` | Read/write/byte-enable regression at BAR addresses |
+
+Do not hand-edit both the IP GUI and the `.sv` file for the same field and hope they agree. Find the actual source of truth for your fork. Verify with host-side reads. A value that appears correct in simulation but wrong on hardware means your config path is lying to you.
+
+#### **7.2.3 Customize Device IDs and BARs within the IP Core**
 
 While some device identifiers are set in `pcileech_pcie_cfg_a7.sv`, the PCIe IP core itself also contains internal parameters for Device ID, Vendor ID, and crucially, the definitions for the Base Address Registers (BARs). You must ensure these align. Some values set in the `.sv` file might override or be fed into the IP core, but it's good practice to ensure consistency here too. The BAR settings in the IP core are particularly important as they dictate the hardware implementation of memory mapping.
 
@@ -962,7 +802,7 @@ While some device identifiers are set in `pcileech_pcie_cfg_a7.sv`, the PCIe IP 
         *   **Subsystem Vendor ID**: Enter `0xWWWW` (e.g., `0x9ABC`).
         *   **Revision ID**: Enter `0xRR` (e.g., `0x01`).
         *   **Class Code**: Enter `0xCCCCCC` (e.g., `0x020000`).
-    *   **Important**: Some IP core versions or specific configurations might pull these directly from the user logic (like `pcileech_pcie_cfg_a7.sv`) or might allow setting them directly here. The most reliable approach is to set them consistently in both places if the option is available in the IP GUI.
+    *   The Xilinx PCIe IP core owns VID/DID/SSID/SSVID/Revision/Class Code in the configuration space it generates. Identify which specific parameters in the `.xci` or its generated wrapper feed those fields. Some forks also route these through the user-logic config-management path (`pcileech_pcie_cfg_a7.sv`). Find the actual source of truth in your fork and set it there -- do not guess. Verify by reading config offsets `00h` through `0Bh` from the host after enumeration.
 3.  **Navigate to Base Address Registers (BARs) Tab:**
     *   Within the IP customization window, locate and select the **BARs** tab or section. This is where you define the memory regions the PCIe device exposes.
 4.  **Configure Each BAR:**
@@ -985,7 +825,7 @@ While some device identifiers are set in `pcileech_pcie_cfg_a7.sv`, the PCIe IP 
         *   *Continue for BAR2-BAR5, mirroring the donor device's configuration.*
 5.  **Ensure Alignment and Non-Overlapping Spaces**:
     *   The Vivado IP core typically handles the alignment automatically based on the size you select. However, be aware that PCIe specification requires BAR sizes to be a power of two, and BARs must be aligned to their size.
-    *   Ensure that the total memory mapped by your BARs does not exceed the FPGA's available Block RAM (BRAM) or external memory capabilities.
+    *   Ensure that every implemented BAR range has intentional access behavior. A BAR's advertised aperture does not need to be fully backed by BRAM -- sparse decode and defined fallback behavior for unimplemented regions are valid. Confirm that any region requiring real backing storage fits your selected BRAM, external-memory, or windowing design.
 
 #### **7.2.3 Finalize IP Customization**
 
@@ -1005,40 +845,15 @@ After configuring all necessary settings within the IP core's customization wind
 4.  **Update IP in Project:**
     *   Vivado might automatically update or prompt you to update any IP dependencies in your project after a core is regenerated. Allow it to do so to ensure the latest configuration is used throughout your design.
 
-#### **7.2.4 Lock the IP Core**
+#### **7.2.4 Generated IP Is Source, Not Scenery**
 
-Locking the IP core is a recommended best practice in Vivado to prevent unintended modifications or re-customizations during subsequent synthesis and implementation runs, which could potentially revert your carefully configured settings.
+Commit the `.xci` file, board Tcl, XDC, and a manifest containing the Vivado version, FPGA part, and generated-IP checksum. Regenerate output products from Tcl in a clean build directory. If an IP setting changed, the `.xci` diff and regeneration log should prove it -- not a GUI checkbox you clicked three hours ago and forgot about.
 
-**Purpose of Locking:**
-
-*   **Prevent Overwrites:** Ensures that your manual configurations within the IP core's GUI are preserved and not accidentally overwritten by Vivado's automation or if the IP is detected as "out-of-date" due to subtle project changes.
-*   **Maintain Consistency:** Keeps the IP core in a known, stable state throughout the build process, which is especially important for critical components like the PCIe interface.
-
-**Steps:**
-
-1.  **Open the Tcl Console:**
-    *   In Vivado, if the Tcl Console is not already open, go to **Window** > **Tcl Console**.
-2.  **Execute the Lock Command:**
-    *   In the Tcl Console, enter the following command precisely. This command sets the `IP_LOCKED` property to `true` for your PCIe IP core instance (`pcie_7x_0`).
-    ```tcl
-    set_property -name {IP_LOCKED} -value true -objects [get_ips pcie_7x_0]
-    ```
-    *   Press **Enter** to execute the command.
-3.  **Verify the Lock:**
-    *   Check the **Messages** pane. You should see a confirmation message indicating that the property was set.
-    *   You can also right-click on `pcie_7x_0.xci` in the Sources pane, select "IP Properties," and verify that `IP_LOCKED` is set to `true`. You might also notice that the "Customize IP" option is now grayed out or only allows "Re-customize IP" which then warns you about the lock.
-4.  **Unlocking (if necessary):**
-    *   If you need to make further modifications to the PCIe IP core's settings in the future, you must first unlock it. Use the following Tcl command:
-    ```tcl
-    set_property -name {IP_LOCKED} -value false -objects [get_ips pcie_7x_0]
-    ```
-    *   Remember to re-lock it after making and applying your changes.
-5.  **Document the Action:**
-    *   It's a good practice to note in your project documentation (e.g., a README file, project notes) that the PCIe IP core has been locked. This helps anyone else working on the project understand its configuration state and avoid confusion.
+Do not hand-edit generated HDL. Do not rely on a GUI-only change that cannot be reproduced from a clean checkout. The build must be deterministic from your version-controlled sources.
 
 ---
 
-## **Part 2: Intermediate Concepts and Implementation**
+## **Part 2: Your Device's Passport, and Why a Forged One Is Not a Personality**
 
 ---
 
@@ -1120,38 +935,11 @@ These parameters define the maximum amount of data that can be transferred in a 
 
 **Steps:**
 
-1.  **Set Maximum Payload Size Supported (IP Core):**
-    *   **Access Device Capabilities:** In the PCIe IP core customization window (`pcie_7x_0.xci` in Vivado), navigate to the **PCIe Capabilities** tab.
-    *   **Configure Max Payload Size Supported:** Find the setting labeled **Max Payload Size Supported** (or similar).
-    *   Set it to the value supported and advertised by your donor device (e.g., 128 bytes, 256 bytes, 512 bytes, 1024 bytes, 2048 bytes, 4096 bytes).
-        *   **Example:** If the donor device supports a maximum payload size of **256 bytes**, select **256 bytes** from the dropdown.
-
-2.  **Set Maximum Read Request Size Supported (IP Core):**
-    *   **Configure Max Read Request Size Supported:** In the same tab, find the **Max Read Request Size Supported** setting.
-    *   Set it to match the donor device's capability. This specifies the maximum amount of data a device can request in a single read transaction.
-        *   **Example:** If the donor supports a maximum read request size of **512 bytes**, select **512 bytes**.
-
-3.  **Adjust Firmware Parameters (Matching IP Core):**
-    *   **Open `pcileech_pcie_cfg_a7.sv`:** Ensure that the configuration file is open in Visual Studio Code.
-    *   **Update Firmware Constants:** Locate the lines where `max_payload_size_supported` and `max_read_request_size_supported` are defined. These are typically bit-encoded values that correspond to the byte sizes you selected in the IP core.
-        ```verilog
-        reg [2:0] max_payload_size_supported = 3'bZZZ;   // Current value
-        reg [2:0] max_read_request_size_supported = 3'bWWW; // Current value
-        ```
-    *   **Set the Appropriate Values:** Replace `ZZZ` and `WWW` with the 3-bit binary representations corresponding to the selected sizes.
-        *   **Mapping (as per PCIe spec):**
-            *   **128 bytes**: `3'b000`
-            *   **256 bytes**: `3'b001`
-            *   **512 bytes**: `3'b010`
-            *   **1024 bytes**: `3'b011`
-            *   **2048 bytes**: `3'b100`
-            *   **4096 bytes**: `3'b101`
-        *   **Example:**
-            *   For **256 bytes** payload size:
-                ```verilog
-                reg [2:0] max_payload_size_supported = 3'b001; // Supports up to 256 bytes (0x100)
-                ```
-            *   For **512 bytes** read request size:
+1.  **Set Max Payload Size Supported (Device Capabilities):**
+    *   In the PCIe IP core customization window (`pcie_7x_0.xci`), navigate to **PCIe Capabilities**.
+    *   **Max Payload Size Supported** is a read-only capability field in the PCI Express Device Capabilities register (bits 2:0). Set it to the value your endpoint can handle (128, 256, 512, 1024, 2048, or 4096 bytes).
+    *   The actual active **Max Payload Size** is in Device Control (bits 7:5) and is negotiated by software. Your datapath must respect the active value, not just the capability field.
+    *   **Max Read Request Size** (MRRS) lives in Device Control (bits 14:12) and is set by software. There is no separate "Max Read Request Size Supported" capability field in Device Capabilities  --  MRRS is a control field, not a capability advertisement. Your request path must obey whatever value software programs into this field.
                 ```verilog
                 reg [2:0] max_read_request_size_supported = 3'b010; // Supports up to 512 bytes (0x200)
                 ```
@@ -1162,13 +950,26 @@ These parameters define the maximum amount of data that can be transferred in a 
     *   **Verify Consistency:** It's crucial that the values configured in the Vivado PCIe IP core's GUI *match* the values set in your HDL configuration file. Any mismatch can lead to unexpected behavior or link training issues.
     *   **Add Comments:** Document these changes clearly in your code for future reference.
 
-### **8.2 Adjusting BARs and Memory Mapping**
+### **8.2 BARs: The Host Rents You an Address, Not a Warehouse**
 
-Base Address Registers (BARs) are fundamental to how a PCIe device exposes its internal memory and registers to the host system. Correctly configuring the BARs and defining their memory mapping within your FPGA's BRAMs (Block RAMs) and logic is crucial for accurate emulation and the proper operation of host-side device drivers.
+A 256 MiB BAR does not mean you need 256 MiB of BRAM. If it did, every Artix-7 35T owner would be outside Xilinx headquarters with a brick. A 35T has about 225 KiB of BRAM total. A 256 MiB BAR would require over 1000 times that. Don't do it.
+
+A BAR is the aperture you advertise to the host. It says: "map this much address space for me." It does NOT say: "I have physically built a RAM chip behind every byte of it." Your logic can implement a register file, a sparse decoder, a window into external RAM, or a deliberately defined unsupported region that returns 0xFFFFFFFF on reads and ignores writes. All of these are valid.
+
+The host will probe the BAR. The PCIe core must answer that probe correctly: returning the BAR size when the host writes all-ones to the register and reads it back is a hardware-level negotiation, not something you implement in user logic -- the Xilinx PCIe IP core handles this for you when you configure the BAR size in the IP customization GUI. After enumeration, every MMIO address within that advertised aperture needs intentional behavior from your firmware. "Nothing happens" is behavior, but make it deterministic. A giant BAR with a 4 KiB register block hiding in the corner is fine. A giant BAR with random garbage, broken completions, and no plan for address decoding is how you become an Unknown Device with Code 43.
+
+**Do this:**
+- Match aperture size, 32/64-bit form, and prefetchable state to the donor profile in the IP core GUI
+- A 64-bit BAR consumes two BAR slots (BAR0+BAR1, BAR2+BAR3, etc.)
+- Decode only the address ranges you actually implement in your `bar_controller`
+- Define behavior outside implemented ranges: return completions with UR (Unsupported Request) or CA (Completer Abort), return zeros, or ignore writes. Be consistent.
+- Do not instantiate a BRAM IP core sized to match a 256 MiB BAR on a 35T. You will run out of BRAM, Vivado will fail implementation, and you will be sad.
+
+Base Address Registers (BARs) are how a PCIe device exposes its internal memory and registers to the host system. Correctly configuring the BARs and defining their memory mapping is crucial for the proper operation of host-side device drivers.
 
 #### **8.2.1 Setting BAR Sizes and Types (IP Core & BRAMs)**
 
-Configuring the BAR sizes and types ensures that your emulated device requests the correct amount of address space from the host during enumeration and that the host allocates and maps these regions appropriately. This also involves associating these address regions with physical memory blocks within your FPGA.
+Configuring the BAR sizes and types ensures that your emulated device requests the correct amount of address space from the host during enumeration and that the host allocates and maps these regions appropriately. This also requires defining deterministic endpoint behavior for accesses within each advertised aperture. That behavior may be register-backed, sparse-decoded, windowed into external memory, or deliberately unsupported. The requirement is not that every address be backed by local memory, but that access behavior be intentional and compatible with the selected device profile.
 
 **Steps:**
 
@@ -1196,9 +997,7 @@ Configuring the BAR sizes and types ensures that your emulated device requests t
         pcileech-fpga/<your_board_variant>/ip/bram_pcie_cfgspace.xci
         # And potentially others for BAR1, BAR2 etc.
         ```
-    *   **Modify BRAM Sizes:** For each BRAM IP core associated with an *enabled* BAR, you may need to **Customize IP** (right-click on the `.xci` file) and adjust its memory size configuration to exactly match the corresponding BAR size you set in the PCIe IP core.
-        *   **Example:** If BAR0 is 256MB, ensure the BRAM connected to BAR0 has a size of 256MB.
-        *   **Caution**: Ensure that the total memory required by all active BARs does not exceed the physical BRAM capacity of your FPGA device. Exceeding capacity will lead to implementation failures.
+    *   **BRAM sizing reality check:** The BRAM only needs to be large enough to back the portions of the BAR aperture you actually implement -- NOT the full advertised BAR size. If your donor advertises a 256 MB BAR but only the first 4 KB is actually used for MMIO registers, your BRAM only needs to be 4 KB. Use sparse decoding in your `bar_controller` to handle accesses outside the implemented range gracefully. A 35T has ~225 KiB of total BRAM. A 100T has ~607 KiB. You cannot physically back a 256 MB BAR with on-chip BRAM on any Artix-7 device. If you need large buffer storage, use external DDR memory (if your board has it) or implement a windowing scheme. A small register map inside a larger advertised aperture is correct and common  --  the requirement is that every accessed address has intentional behavior, not that every address be backed by physical memory.
 
 4.  **Save and Regenerate:**
     *   **Apply Changes (IP Core):** After configuring the BARs in the PCIe IP core, click **OK** in the IP customization window.
@@ -1359,7 +1158,7 @@ Properly managing multiple BARs is essential for devices that expose several dis
 
 ---
 
-### **8.3 Emulating Device Power Management and Interrupts**
+### **8.3 Interrupts: Make Noise Like Real Hardware or Don't Pretend You're Alive**
 
 Emulating power management features and implementing interrupts are critical for devices that need to interact closely and efficiently with the host operating system's power management and interrupt handling mechanisms. Without these, the emulated device may not appear fully functional, or performance could be suboptimal.
 
@@ -1377,7 +1176,7 @@ Implementing power management allows the emulated device to support various powe
     *   **Configure Supported States:** Within the Power Management Capability section of the IP core, specify which power states the device supports. These are typically checkboxes or dropdowns. Match these settings to the donor device's capabilities as observed by Arbor.
         *   **D0 (Fully On/Operational)**: Always supported.
         *   **D1, D2 (Intermediate States)**: Optional, for low-power idle states.
-        *   **D3hot (Power Down, Auxiliary Power Present)**: Device logic is off, but can respond to PM events.
+         *   **D3hot (Power Down, Auxiliary Power Present)**: Configuration space remains reachable. The device responds to configuration accesses and participates in PM state transitions. Your logic should model software-visible D-state behavior: quiesce activity, retain/reset defined state, accept/reject requests, and resume deterministically.
         *   **D3cold (Power Off)**: No power to the device.
     *   **Example**: If the donor device only supports D0 and D3hot, enable only those.
 
@@ -1646,7 +1445,7 @@ This is where true "full device emulation" becomes highly specialized. Many real
 
 ---
 
-## **10. Transaction Layer Packet (TLP) Emulation**
+## **10. Completions: Where Bad Tags Go to Die**
 
 Transaction Layer Packets (TLPs) are the fundamental units of communication in the PCIe architecture. Every interaction between a host system and a PCIe device, from configuration reads to data transfers, is encapsulated within one or more TLPs. Accurate TLP emulation is not just important; it is *crucial* for your emulated device to interact properly with the host system, ensuring that drivers function correctly and that data moves as expected.
 
@@ -1668,13 +1467,13 @@ A TLP is generally composed of a header, an optional data payload, and an option
         *   **First DW Byte Enable (FBE)** and **Last DW Byte Enable (LBE)**: Specify which bytes within the first and last Dwords of the payload are valid for write operations, or which bytes are being requested for read completions.
         *   **Traffic Class (TC)** and **Transaction ID (TID)**: For QoS and ordering rules.
     *   **Data Payload (Optional)**: Present in TLPs like Memory Write, Configuration Write, and Read Completions. It contains the actual data being transferred.
-    *   **End-to-End CRC (ECRC) (Optional)**: A 32-bit CRC that covers the entire TLP, ensuring data integrity from source to destination, typically generated/checked by software.
+    *   **End-to-End CRC (ECRC) (Optional)**: A 32-bit CRC covering the entire TLP, providing optional end-to-end data integrity. ECRC generation and checking is IP-core-dependent; on Xilinx hard-IP-based designs, do not assume user RTL or host software directly builds or verifies it without consulting the specific core's ECRC support.
 
 *   **Understanding Common TLP Types**: Your firmware will primarily deal with these:
     *   **Memory Read Request (MRd)**: A TLP sent by a Requester (e.g., host CPU, or your FPGA as a DMA master) to read data from a specific memory address.
     *   **Memory Read Completion (CplD)**: A TLP sent by a Completer (e.g., your FPGA responding to a host MRd) carrying the requested data.
     *   **Memory Write (MWr)**: A TLP sent by a Requester (e.g., host CPU, or your FPGA) to write data to a specific memory address.
-    *   **Completion Without Data (Cpl)**: A TLP sent by a Completer to acknowledge a request that does not return data (e.g., a successful MWr).
+    *   **Completion Without Data (Cpl)**: A TLP sent by a Completer to acknowledge a non-posted request that does not return data (e.g., a successful Configuration Write or an I/O Write). Memory Writes (MWr) are posted transactions and do NOT receive a completion.
     *   **Configuration Read Request (CfgRd)**: A TLP from the host to read registers in the device's Configuration Space.
     *   **Configuration Read Completion (CplD)**: A TLP from the device returning data for a CfgRd.
     *   **Configuration Write Request (CfgWr)**: A TLP from the host to write to registers in the device's Configuration Space.
@@ -1757,7 +1556,8 @@ Your firmware will need logic to both send and receive TLPs. The PCIe IP core ha
 
     2.  **Create TLP Generation Functions (for outbound TLPs)**:
         *   In `pcileech_pcie_tlp_a7.sv` (or a module that interfaces with `m_axis_tx_*`), you will write logic to assemble TLPs with the required headers and payloads. This often involves combining various fields into a `[127:0]` (for 128-bit interface) or `[63:0]` (for 64-bit interface) bus that feeds the PCIe core.
-        *   **Example (Conceptual, Simplified Function for a 3DW TLP Header):**
+        *   **WARNING:** The TLP field positions, AXI-stream bus width, endianness, `tkeep`/`tlast` behavior, and Fmt/Type bit slicing shown below are **specific to one Xilinx PCIe core configuration and wrapper version.** The exact bit positions of `s_axis_rx_tdata` or `m_axis_tx_tdata` depend on your generated core's interface width, the wrapper generated by Vivado, and the Tcl parameters used during project generation. Do not copy these bit slices into your design. Use the field positions documented in your core's user guide (PG054 for 7-series) and verify with ILA captures against known-good transactions. The examples below show the *concept* of TLP field layout, not the implementation-ready bit positions for your board.
+        *   **Example (Conceptual, Simplified -- NOT implementation-ready):**
             ```verilog
             // This is a conceptual helper function. In reality, you'd build a state machine
             // to send TLPs over an AXI-Stream interface, possibly using a FIFO.
@@ -1794,7 +1594,7 @@ Your firmware will need logic to both send and receive TLPs. The PCIe IP core ha
             // Example: Generating a Completion with Data (CplD) in a state machine
             // This is just a snippet, not a full implementation
             localparam  CPLD_3DW_FMT = 8'h4A; // Fmt=100 (4DW, with data), Type=1010 (Cpl)
-            localparam  CPL_D_FMT_TYPE_LEN = 8'h4A; // Adjusted based on PCIe spec. (4DW header with data)
+            localparam  CPL_D_FMT_TYPE_LEN = 8'h4A; // Fmt=010 (3DW, with data), Type=01010 (CplD). A normal Completion with Data uses a 3-DW header, not 4-DW.
 
             // ... state machine to send TLP
             // In a state where you are ready to send CplD
@@ -1839,7 +1639,7 @@ Your firmware will need logic to both send and receive TLPs. The PCIe IP core ha
             reg [15:0] received_requester_id;
             // ... declare other parsed fields
 
-            assign s_axis_rx_tready = 1'b1; // Always ready to receive for simplicity, manage backpressure in real design
+            assign s_axis_rx_tready = 1'b1; // **NOT PRODUCTION RTL: field-extraction toy.** A real AXI-Stream parser must manage backpressure with framing (header/data beat boundaries, partial data, transaction metadata retention, downstream capacity) before accepting more traffic. This sketch shows field offsets only.
 
             always @(posedge clk) begin
                 if (s_axis_rx_tvalid) begin
@@ -1944,7 +1744,7 @@ Even if TLPs are perfectly formatted, incorrect timing or sequencing will lead t
 
 ---
 
-## **Part 3: Advanced Techniques and Optimization**
+## **Part 3: Prove It Works Before You Call It Firmware**
 
 ---
 
@@ -2134,7 +1934,7 @@ Proactive error monitoring is crucial for identifying subtle emulation issues th
 
 When issues arise, especially in complex PCIe device emulation, basic troubleshooting might not suffice. Advanced debugging tools and techniques provide deep visibility into the FPGA's internal logic and the PCIe bus, allowing you to identify and resolve problems efficiently.
 
-### **12.1 Using Vivado's Integrated Logic Analyzer (ILA)**
+### **12.1 The ILA: Vivado's Tiny Black Box Recorder**
 
 The Integrated Logic Analyzer (ILA) is a powerful, configurable debug IP core provided by Xilinx that you can embed directly into your FPGA design. It allows you to monitor the real-time behavior of internal FPGA signals (wires and registers) without needing external probing hardware, functioning like a powerful, internal oscilloscope or logic analyzer.
 
@@ -2213,7 +2013,7 @@ ILA is most powerful when you configure intelligent trigger conditions to captur
 
 ### **12.2 PCIe Traffic Analysis Tools**
 
-While ILA gives you internal FPGA visibility, external PCIe traffic analysis tools provide an unrivaled view of the actual communication on the PCIe bus *between* your emulated device and the host. This is crucial for verifying protocol compliance and debugging link-level issues.
+While ILA gives you internal FPGA visibility, external PCIe traffic analysis tools provide direct observability of the actual communication on the PCIe bus *between* your emulated device and the host. This is crucial for verifying protocol compliance and debugging link-level issues.
 
 #### **12.2.1 PCIe Protocol Analyzers (Hardware)**
 
@@ -2249,7 +2049,7 @@ For basic PCIe bus inspection, or if a dedicated hardware analyzer is unavailabl
 
 ---
 
-## **13. Troubleshooting**
+## **13. Troubleshooting: When the Host Says "Unknown Device" and You Question Every Life Choice**
 
 This section provides solutions to common problems you may encounter during custom firmware development, bitstream programming, and hardware testing of your PCIe device emulation. Firmware debugging can be challenging, so a methodical approach is key.
 
@@ -2303,7 +2103,7 @@ This section provides solutions to common problems you may encounter during cust
     *   **Solution**:
         *   **Cross-Verify**: Go back to your Arbor/protocol analyzer data (Section 5) and re-verify every single BAR configuration (size, type, prefetchable).
         *   **Consistency**: Ensure these match perfectly in the PCIe IP Core customization and that your `bar_controller` logic correctly handles the size (address decoding range) and type of each BAR.
-        *   **BRAM Sizing**: If your BARs map to BRAMs, confirm that the BRAM IP core sizes (Section 8.2.1) exactly match the BAR sizes.
+         *   **BRAM Sizing**: If your BARs map to BRAMs, confirm the BRAM backs only the implemented aperture, not the full advertised BAR size. See Section 8.2 for the warehouse metaphor.
 
 2.  **Address Decoding Errors in Firmware**:
     *   **Cause**: Your `pcileech_tlps128_bar_controller.sv` (or custom BAR logic) is misinterpreting the incoming PCIe addresses, leading to accesses to incorrect internal registers or memory locations.
@@ -2340,7 +2140,7 @@ This section provides solutions to common problems you may encounter during cust
 2.  **Flow Control Issues**:
     *   **Cause**: PCIe uses a credit-based flow control mechanism. If your firmware (or the PCIe IP core's interaction with it) incorrectly manages credits, it can lead to deadlocks, timeouts, or dropped packets. Symptoms include a "stalled" PCIe link, timeouts, or low throughput.
     *   **Solution**:
-        *   **PCIe IP Core Configuration**: Ensure the flow control settings within the Vivado PCIe IP Core customization are appropriate for your expected traffic patterns. The default settings are usually robust.
+        *   **PCIe IP Core Configuration**: PCIe credit-based flow control is managed by the link/hard IP layers. Your logic's job is to obey the user-stream handshake signals (`tvalid`/`tready`) and not overflow its own internal queues. Do not attempt to tune PCIe credit behavior from the IP GUI like a NIC ring buffer -- the defaults are correct for this class of endpoint.
         *   **User Logic Backpressure**: Your user logic that sends TLPs to the PCIe IP core (`m_axis_tx_*` interface) *must* respect the `m_axis_tx_tready` signal from the IP core. If `tready` is de-asserted, you *must* pause sending data. Failing to do so will overflow the core's buffers.
         *   **ILA Debugging**: Connect ILA probes to the flow control interface signals of the PCIe IP core and your user logic to observe if `tvalid`/`tready` handshake is working correctly.
 
@@ -2366,7 +2166,7 @@ This section provides solutions to common problems you may encounter during cust
 
 ---
 
-## **14. Emulation Accuracy and Optimizations**
+## **14. Timing, CDC, and Other Ways to Lose Your Weekend**
 
 Achieving truly convincing emulation means making your FPGA-based device indistinguishable from the donor, not just in its ID, but in its behavior. This requires meticulous attention to timing, responsiveness, and subtle operational details.
 
@@ -2461,39 +2261,19 @@ Proper version control is essential for tracking changes, collaborating effectiv
 
 ### **15.3 Security Considerations**
 
-Developing custom firmware for PCIe device emulation, especially one capable of Direct Memory Access, carries significant security implications. This technology is inherently a "dual-use" capability, meaning it can be used for both legitimate (e.g., hardware testing, security research) and malicious purposes (e.g., DMA attacks, security bypasses). **It is paramount to understand and responsibly manage these risks.**
+If you think "security" is a checklist item you can skip, you're already the kind of person who gets your firmware leaked on UC within 48 hours. DMA is the most powerful hardware primitive available to you -- it reads any physical address, it writes any physical address, it sits below the OS, below the hypervisor, below everything except the silicon itself. That power doesn't come with training wheels.
 
-*   **Dual-Use Nature and Ethical Implications**:
-    *   **Ethical Hacking vs. Malicious Use**: Clearly distinguish between using this knowledge for authorized security testing (red teaming, penetration testing) and unauthorized, illegal activities.
-    *   **Responsible Disclosure**: If you discover vulnerabilities using these techniques, follow responsible disclosure guidelines.
-    *   **Legal and Licensing Compliance**: Be aware of and comply with all relevant laws, regulations, and licensing agreements (e.g., PCIe-SIG specifications, Xilinx EULAs) concerning hardware reverse engineering and device modification.
-    *   **"Weaponization"**: Recognize that the ability to accurately emulate trusted hardware can be weaponized for advanced persistent threats (APTs) or sophisticated malware.
-
-*   **Understanding Attack Vectors (Offensive Perspective)**:
-    *   **Memory Exfiltration**: A malicious emulated device can perform DMA reads to access any physical memory address, including sensitive data in the kernel, user processes, cryptographic keys, or network buffers.
-    *   **Memory Injection/Modification**: A malicious emulated device can perform DMA writes to arbitrarily modify memory, enabling:
-        *   **Privilege Escalation**: Modifying kernel data structures (e.g., process tokens, SIDs) to gain administrator or system privileges.
-        *   **Code Injection**: Injecting malicious code into running processes or the kernel, then triggering its execution.
-        *   **Security Software Bypass**: Disabling or subverting endpoint detection and response (EDR), antivirus, or firewall software by modifying their memory directly.
-    *   **Fuzzing and Crashing**: Sending malformed or out-of-spec TLPs/commands to trigger driver vulnerabilities, leading to system crashes (BSODs) or potentially exploitable memory corruption.
-    *   **Firmware/BIOS Manipulation**: In some advanced scenarios, a DMA device might be able to interact with the host's SPI flash memory containing the BIOS/UEFI, potentially for persistent modification.
-
-*   **Defensive Measures and Mitigation Strategies (Defensive Perspective)**:
-    *   **IOMMU/VT-d/AMD-Vi**: As noted in Section 3.2, these technologies are designed to mitigate DMA attacks by providing memory protection for peripherals. **For legitimate testing, you disable them, but in production systems, they should always be enabled.** They prevent unauthorized memory access by peripherals.
-    *   **Kernel DMA Protection (Windows) / Thunderbolt Security (Linux)**: Modern OS features specifically address "cold boot" DMA attacks (where an attacker connects a malicious device while the system is off or locked). Keep these enabled on production systems.
-    *   **Secure Boot**: While not directly a DMA protection, Secure Boot helps ensure that only trusted bootloaders and kernel modules are loaded, reducing the chance of an attacker injecting malicious kernel components to bypass DMA protections.
-    *   **Physical Security**: The most basic but critical defense. If an attacker has physical access to a PCIe slot or Thunderbolt port, they can bypass many software protections. Secure physical access to critical systems.
-    *   **Driver Hardening**: Drivers should be written defensively, validating all inputs from hardware and operating within strict memory boundaries.
-    *   **Memory Hardening**: OS-level memory protections (e.g., KASLR, DEP, SMAP/SMEP) help reduce the impact of memory corruption, but a direct DMA attack bypasses these.
+* Limit your DMA reads to exactly the addresses you need. Honeypots are real. Vanguard seeded decoy regions in June 2025 and watched thousands of DMA cards read them. Those people are banned. Don't be those people.
+* If you're writing to memory, you're already making noise. Read-only DMA is quieter, but nothing is silent. IOMMU logs are active since August 2025. Your reads have a pattern. Real hardware has chaotic access patterns. A DMA card polling 0x1000 bytes every 16ms is a metronome. Metronomes are detectable.
+* EFUSE DNA-lock your firmware. If you don't, someone WILL extract it, slap their own VID/DID on it, and sell it for $300 on Discord. You spent 60 hours in Vivado. They spent 60 seconds with OpenOCD. Lock. Your. Firmware.
+* Test on a separate machine. Not a VM. Not your gaming PC. A completely separate box that has never logged into your main accounts. If you get HWID banned, it's permanent. Riot derives HWID from TPM 2.0 -- you're not spoofing that. You're buying a new motherboard.
+* The pre-boot DMA CVEs (2025-11901 series) are fascinating but don't bet on them. Motherboard vendors patched those. If your target hasn't updated firmware since 2025, they have bigger problems than your DMA card.
     *   **Monitoring and Logging**: While difficult at the hardware level, unusual DMA activity or enumeration of unknown PCIe devices should trigger alerts in security monitoring systems.
 
 *   **Secure Coding Practices for Firmware**:
     *   **Input Validation**: If your firmware accepts any inputs (e.g., via a UART debug interface, or internal registers written by the host), validate them rigorously to prevent buffer overflows, integer overflows, or unexpected behavior.
     *   **Least Privilege**: Design your firmware logic to only perform the operations absolutely necessary for its function. Avoid granting unnecessary capabilities.
     *   **State Management**: Implement robust state machines to prevent unintended behavior due to invalid state transitions.
-    *   **No Hardcoded Secrets**: Avoid embedding sensitive information (e.g., cryptographic keys, hardcoded credentials) directly in your firmware if it could be easily extracted.
-    *   **Tamper Detection**: For production firmware, consider implementing mechanisms to detect if the firmware itself has been tampered with or if non-authorized configurations are loaded.
-
 ---
 
 ## **16. Additional Resources**
@@ -2564,62 +2344,156 @@ May God bless your soul.
 
 ---
 
-## **19. DMA Advances & State of the Art (2024–2026)**
+## **19. DMA Advances & State of the Art (2024-2026)**
 
-This section consolidates the most relevant DMA/PCIe developments through 2026. It is a high‑level map; for deep, hands‑on "newer and better" methods (different hardware, automation, defense) see the companion repo **[PCILeech-DMA-NextGen](https://github.com/JPShag/PCILeech-DMA-NextGen)**.
+This section consolidates the most relevant DMA/PCIe developments through 2026.
 
 ### **19.1 Hardware: what ships now**
 
-*   **Artix‑7 (this guide's scope)** remains the workhorse (Squirrel 35T, Enigma‑X1 75T, ZDMA 100T) and is still what most open PCILeech firmware targets.
-*   **CaptainDMA** line (35T / 75T / 100T / 4.1th / **M.2**) is now officially supported in `ufrisk/pcileech-fpga` and flashes via **WCH CH347 / CH347_OpenOCD** rather than a separate JTAG dongle — a major usability improvement.
-*   **M.2 / NGFF form factor** is the current stealth direction (CaptainDMA M.2, generic M.2‑35T): far smaller than a full‑height card, mounts via an M.2 slot or M.2→PCIe cable.
-*   **MITM passthrough devices (Heino2, Ditto)** sit *between* a real donor device and the host, passing its traffic through. Because genuine device behavior is preserved by construction, they defeat enumeration‑ and CFG‑space‑based detection that pure FPGA emulation struggles with — at the cost of needing a real donor on the bench.
+*   **Artix-7 (this guide's scope)** remains the workhorse (Squirrel 35T, Enigma-X1 75T, ZDMA 100T) and is still what most open PCILeech firmware targets.
+*   **CaptainDMA** line (35T / 75T / 100T / 4.1th / **M.2** / **M.2 100T**) is now officially supported in `ufrisk/pcileech-fpga` and flashes via **WCH CH347 / CH347_OpenOCD** rather than a separate JTAG dongle -- a major usability improvement. The M.2 100T variant pushes ~220 MB/s over USB-C.
+*   **IMMORTAL DMA** (XC7A35T, USB-C) -- compact Artix-7 card achieving ~275 MB/s, emerging as a popular alternative to Squirrel/Screamer boards.
+*   **M.2 / NGFF form factor** is the current stealth direction (CaptainDMA M.2, CaptainDMA M.2 100T, generic M.2-35T): far smaller than a full-height card, mounts via an M.2 slot or M.2→PCIe cable.
+*   **MITM passthrough devices** sit *between* a real donor device and the host, passing its traffic through. Because genuine device behavior is preserved by construction, they defeat enumeration- and CFG-space-based detection that pure FPGA emulation struggles with -- at the cost of needing a real donor on the bench. Don't pay anyone for these. Anyone selling interposer boards is a scammer. Build it yourself.
 
-### **19.2 Beyond 7‑series: Gen3/Gen4/Gen5**
+### **19.2 Beyond 7-series: Gen3/Gen4/Gen5**
 
-The 7‑series PCIe hard block tops out at **Gen2**. If throughput or link width matters, move to:
+The 7-series PCIe hard block tops out at **Gen2**. If throughput or link width matters, move to:
 
-*   **UltraScale+ (Kintex/Virtex UltraScale+)** — Gen3/Gen4 integrated block (PCIe4C, PG213). Xilinx/Vivado IP docs: PG156 (US Gen3), PG213 (US+ Gen4), PG195 (XDMA), PG302 (QDMA), PG344 (Versal).
-*   **Versal ACAP (Prime/Premium)** — Gen4/Gen5 DMA & Bridge Subsystem (PG344).
-*   **Wupper** (Nikhef / CERN ATLAS FELIX, GitLab) — a mature, open **PCIe Gen3/Gen4/Gen5 DMA engine** ported to Virtex‑7, Kintex UltraScale, Virtex UltraScale+, and Versal. It uses descriptor‑based DMA (FIFOs + MSI‑X interrupt controller) and Tcl‑script project generation. A strong base when the PCILeech 7‑series pipeline is the bottleneck.
+*   **UltraScale+ (Kintex/Virtex UltraScale+)** -- Gen3/Gen4 integrated block (PCIe4C, PG213). Xilinx/Vivado IP docs: PG156 (US Gen3), PG213 (US+ Gen4), PG195 (XDMA), PG302 (QDMA), PG344 (Versal).
+*   **Versal ACAP (Prime/Premium)** -- Gen4/Gen5 DMA & Bridge Subsystem (PG344).
+*   **Wupper** (Nikhef / CERN ATLAS FELIX, GitLab) -- a mature, open **PCIe Gen3/Gen4/Gen5 DMA engine** ported to Virtex-7, Kintex UltraScale, Virtex UltraScale+, and Versal. It uses descriptor-based DMA (FIFOs + MSI-X interrupt controller) and Tcl-script project generation. A strong base when the PCILeech 7-series pipeline is the bottleneck.
 
 ### **19.3 Software / tooling refreshers**
 
 *   **PCILeech** is at **v4.19 (Jan 2025)**; pairs with **MemProcFS v5.0+** and **LeechCore v2.21** (gRPC LeechAgent). KMD signatures include `WIN11_X64`.
-*   **PCIeem** — a Linux kernel framework for PCIe device emulation *in userspace* (virtual BARs backed by reserved RAM). Excellent for driver development and rapid protocol iteration without reflashing an FPGA.
-*   **Automated firmware generation** (replaces much of the manual `.coe` workflow):
-    *   `VoltCyclone/PCILeechFWGenerator` (PyPI: `pcileechfwgenerator`) — live VFIO donor dumps → realistic shadow `.coe` + writemask + dynamic caps + full bitstream (TUI/CLI).
-    *   `Ap3x/PCIeConfigSpace` — generates config `.coe` **and** writemask `.coe`.
-    *   `Rakeshmonkee/DMA` — `telescan_to_coe.py` classic converter.
-    *   A ready‑to‑use `lspci -xxxx` → `.coe` converter ships in the companion repo (`tools/config_space_to_coe.py`).
+*   **PCIeem** -- a Linux kernel framework for PCIe device emulation *in userspace* (virtual BARs backed by reserved RAM). Excellent for driver development and rapid protocol iteration without reflashing an FPGA.
+*   **Automated firmware generation** (replaces much of the manual `.coe` workflow): live VFIO donor dumps to shadow `.coe` plus writemasks, dynamic capability generation, and full bitstream output. Config space `.coe` and writemask `.coe` generation from `lspci -xxxx` dumps or Telescan exports is standard. A ready-to-use converter is available (`tools/config_space_to_coe.py`).
 
 ### **19.4 Emulation fidelity: DUMP EMU → FULL EMU**
 
-Modern detection punishes static "dump and replay" firmware. Current best practice (see companion repo `docs/full-emu-techniques.md`):
+Modern detection punishes static "dump and replay" firmware. Current best practice:
 
-*   **Shadow config space** — emulate the *readable* view from a real donor dump while keeping internal state separate.
-*   **Writemasks / RW1C** — implement correct Read‑Only vs Read‑Write‑1‑to‑Clear behavior (e.g., `ClincyJones/pcileech-fpga-rw1c` bypasses `drvscan`'s RW1C checks).
-*   **Donor spoofing** — AX200/AX210 WiFi, Realtek/Intel NICs, audio codecs, NVMe; pair with **behavioral** responses (e.g., genuine WiFi beacon/packet behavior) because VGK/EAC now send *fake packets* and A/B probe device classes.
-*   **VMD trick** — present an NVMe behind Intel VMD so the OS/anti‑cheat only enumerates the VMD controller; detected by VGK/ACE in 2025, but instructive.
-*   **EFUSE DNA locking / timed self‑reset** for per‑device uniqueness and anti‑cloning.
+*   **Shadow config space** -- emulate the *readable* view from a real donor dump while keeping internal state separate. The host accesses configuration space through Configuration Read/Write TLPs generated by the root complex. ECAM (Enhanced Configuration Access Mechanism) is the host CPU's memory-mapped addressing scheme -- the root complex translates ECAM transactions into standard Configuration Requests. A downstream endpoint receives only Configuration TLPs; it cannot distinguish whether the request originated from ECAM, firmware, or another software path. Shadow-config detection by host software requires comparing config reads through multiple software mechanisms (e.g., kernel driver vs. userspace MMIO), not comparing two different hardware interfaces at the endpoint.
+*   **Writemasks / RW1C** -- implement correct Read-Only vs Read-Write-1-to-Clear behavior. A real device has registers that are read-only, registers that are read-write, and registers with RW1C semantics (writing a 1 clears the bit, writing a 0 has no effect). Anti-cheat drivers write patterns to config space and read them back. If your shadow config returns the written value on a read-only register, or fails to clear an RW1C bit, you are flagged.
+*   **Donor spoofing** -- AX200/AX210 WiFi, Realtek/Intel NICs, audio codecs, NVMe; pair with **behavioral** responses (e.g., genuine WiFi beacon/packet behavior) because VGK/EAC now send *fake packets* and A/B probe device classes.
+*   **VMD trick** -- present an NVMe behind Intel VMD (Volume Management Device) so the OS/anti-cheat only enumerates the VMD controller; detected by VGK/ACE in 2025, but instructive.
+*   **EFUSE DNA locking / timed self-reset** -- a device DNA check on boot can verify the FPGA is the authorized unit, preventing firmware from being copied to another board. DNA is an identifier, not an encryption key. It provides anti-cloning (bind firmware to one chip) but does not provide confidentiality (bitstream can still be read from flash) or integrity (bitstream can be modified unless also signed/encrypted). Xilinx 7-series supports AES bitstream encryption with battery-backed key storage for confidentiality, and HMAC authentication for integrity. DNA alone is the weakest link in that chain. If firmware IP protection matters to you, implement the full Xilinx security model, not just a DNA comparison in user logic.
 
-### **19.5 The detection arms race (know your adversary)**
+#### **Shadow config .coe format: from donor dump to Vivado**
 
-*   **IOMMU/VT‑d enforcement is now mandatory** for FACEIT (rollout 2025), Vanguard, and EAC. A DMA device hitting protected memory logs a fault. Work on a **dedicated, isolated test rig**; never on a personal machine.
-*   **Behavioral A/B probing** (VGK/EAC, 2025): randomized per‑session probes of XHCI, WiFi, audio, NIC, capture‑card emulation. A firmware that passes today may face a different probe tomorrow.
-*   **Shadow‑config‑space detection** (EAC/ACE, 2024–2025) and **`is_interrupted`** (VGK) heuristics.
-*   **Honeypot memory regions** (Vanguard, ~June 2025): decoy data structures; any read indicates unauthorized scanning.
-*   **Pre‑boot DMA CVEs** — **CVE‑2025‑11901 / ‑14302 / ‑14303 / ‑14304** (Riot Games + CERT/CC, Dec 2025): affected ASUS/Gigabyte/MSI/ASRock UEFI falsely reports IOMMU active while it is *not* initialized before OS load, enabling early‑boot DMA. Patch BIOS/UEFI.
+The PCILeech pipeline feeds configuration space into the PCIe core via `.coe` (Coefficient) files  --  Xilinx's format for initializing Block RAM contents. A `.coe` file is a text file with a radix declaration and a comma-separated list of hex values. Vivado reads it during IP generation and bakes it into the BRAM initial contents.
 
-### **19.6 DMA defense (dual‑use / blue‑team)**
+**Scope: conventional configuration space only (offsets 0x00-0xFF, 256 bytes = 64 x 32-bit words).** This covers VID/DID, class code, BARs, conventional capabilities (PM, MSI/MSI-X, PCIe capability), and the capability pointer chain up to offset 0xFF. Extended capabilities (DSN, AER, etc.) begin at offset 0x100 and require a 4 KB config space model with 1024 DWORDs. The standard 64-DWORD `.coe` workflow does not implement extended capabilities. If you need DSN or AER emulation, you need a full 4 KB config-space BRAM, an extended-capability linked-list implementation in your config handler, and separate read/write masks for the extended region.
 
-*   **DMAArmor** (NDSS 2026) — FPGA **PCIe interposer** doing real‑time TLP inspection with a kernel module that derives DMA‑buffer lifetimes from the Linux DMA API; byte‑granular spatial + immediate (TOCTOU‑free) temporal revocation, extends to P2P and pre‑boot.
-*   **Redirected Address Tables / DmaProtect** (Meekolab 2025; PoC by cutecatsandvirtualmachines) — software IOMMU‑style remapping without VT‑d.
-*   **Deferred DMA Attack** (IEEE) — documents IOMMU TOCTOU/bypass classes; read it to understand what defenders must close.
-*   **Operational hardening**: enable IOMMU/VT‑d + Secure Boot + measured boot + Kernel DMA Protection; update motherboard firmware; physically control chassis/ports on high‑value endpoints.
+**`.coe` file structure for config space (256 bytes = 64 x 32-bit words):**
 
-> **Responsible use:** This guide and its companion exist for *security research, forensics, driver development, and hardware emulation* on systems you own or are authorized to test. DMA is a powerful primitive — keep it on isolated hardware and respect applicable law.
+```
+memory_initialization_radix=16;
+memory_initialization_vector=
+00000000,
+00000000,
+...
+00000000;
+```
+
+Each 32-bit word corresponds to one DWORD offset in config space. Word 0 = offsets 0x00-0x03 (VID/DID). Word 1 = offsets 0x04-0x07 (Command/Status). Word 16 = offsets 0x40-0x43 (first capability structure). And so on through word 63 = offsets 0xFC-0xFF.
+
+**Workflow:**
+
+1. Dump donor config space with `lspci -xxxx` (Linux, raw hex dump of 4096 bytes for extended space) or Arbor export
+2. Convert to `.coe` format: extract the first 256 bytes (64 DWORDs) into the vector list above. A `telescan_to_coe.py` or equivalent converter automates this. The `tools/config_space_to_coe.py` script in this repo handles it.
+3. Place the `.coe` file in your board's `ip/` directory
+4. In Vivado, the BRAM IP core (`bram_pcie_cfgspace.xci`) references this `.coe` as its init file
+5. **Writemask**: a separate `.coe` file defines which bits are writable. For each 32-bit word in config space, the writemask uses a corresponding 32-bit mask where a 1 bit means "writable" and a 0 bit means "read-only." The `bar_controller` or `cfg` module checks this mask on every config write and rejects writes to read-only bits
+
+**Writemask example for offset 0x04 (Command register):**
+
+```
+; Command register: bits 0 (IO Space), 1 (Memory Space), 2 (Bus Master) are writable
+; bits 3-15 are reserved/read-only or controlled by other mechanisms
+; Word 1 (offset 0x04): mask = 0x00000007
+```
+
+The donor's datasheet or a real device tested with config writes tells you which bits are actually writable. You cannot guess this from a static dump. A dump only tells you the current value, not what happens when you write to it. This is why writemask correctness requires either a datasheet, a second device you can probe, or inference from driver behavior.
+
+**The full writemask is 64 x 32-bit masks matching the 64-word config space layout.** Each mask word corresponds to the same offset as the data `.coe`. The PCILeech `cfg` module uses both files: the data `.coe` initializes the read values, the writemask `.coe` gates writes.
+
+### **19.5 The detection arms race -- or: Vanguard's 2025 DMA genocide, month by month**
+
+Stock PCILeech firmware is dead. Not "dying." Dead. Vanguard loads at `SERVICE_BOOT_START` -- not at game launch, at BOOT. vgk.sys is in your kernel before you see the Windows login screen. You think you're clever changing VID/DID? They were past that in 2019. Here's the murder calendar:
+
+| Date | Milestone | What Actually Happened |
+|------|-----------|----------------------|
+| **Jan 2025** | XHCI controller checks | Community reports indicate Vanguard began verifying XHCI capability registers, extended caps, and doorbell behavior on USB controller class devices. |
+| **Mar 2025** | WiFi adapter checks | Community reports indicate Vanguard extended device-class validation to WiFi adapters. A spoofed AX200/AX210 cannot respond to MAC-level probe frames because an FPGA has no radio. |
+| **Apr 2025** | Audio device checks | Community reports indicate Vanguard began validating audio codec register responses and jack detection state on HD Audio class devices. |
+| **May 2025** | NVMe VMD enumeration | Community reports indicate Vanguard now enumerates through Intel VMD (Volume Management Device) to detect NVMe controllers hidden behind it. |
+| **Jun 2025** | Honeypot memory regions deployed | Decoy data structures seeded in game memory. Read one, you're flagged. Silent. No error. No crash. Just a ban 2 weeks later while you're wondering what went wrong. |
+| **Jul 2025** | Thunderbolt 4 scanning | They enumerate Thunderbolt-connected devices. PCIe over TB4 -- they're watching that bus too. |
+| **Aug 2025** | IOMMU fault monitoring | Community reports indicate anti-cheat kernels observe IOMMU/DMA-remapping fault events. A device generating repeated translation faults exhibits a pattern distinct from legitimate hardware. Your DMA card reading player positions on a fixed interval isn't generating faults per se -- but the access pattern can be distinguished from genuine device traffic. |
+| **Dec 2025** | UEFI firmware enforcement | Game won't launch on unpatched ASUS/Gigabyte/MSI/ASRock boards. VAN:Restriction error. The "Sleeping Bouncer" CVEs broke the trust model. |
+| **Feb 2026** | EAC IOMMU mandatory (Fortnite) | Epic followed Riot. Competitive Fortnite now requires IOMMU. DMA in protected memory space = logged fault. |
+| **May 2026** | Vanguard DMA hardware interference | Riot publicly claimed Vanguard can interfere with unauthorized DMA hardware on the bus. The exact mechanism is not documented -- the IOMMU constrains DMA address translation and does not itself grant the host a generic reflash capability. Any host-side interference would require the endpoint to expose a reachable vendor-specific control path. Riot posted a "$6000 paperweight" image and it went viral. |
+| **Jun 2026** | Vanguard On-Demand | First kernel AC to become optional -- but only if your hardware trust chain is clean. TPM 2.0 + Secure Boot + patched firmware. Miss any of these and Vanguard stays mandatory. They're not making it easier; they're making the *incentive* different. You're not trying to bypass the AC -- you're trying to convince it your platform is clean. |
+
+**Detection techniques (labeled by evidence tier; [C]=confirmed, [I]=inferred from observable behavior, [S]=speculative/community report):**
+
+- **[I] Bus Master + no driver** -- some anti-cheat kernels reportedly check whether a device has Bus Master enabled in `PCI_COMMAND` (offset 0x04, bit 2) without a matching driver in the device stack. Bus mastering is normal for many endpoints and a device can be bus-master capable before a vendor driver loads; this is a heuristic, not a smoking gun.
+- **[S] MSI interrupt silence** -- if your device has MSI enabled but never generates interrupts, that deviates from the behavior of real NICs and XHCI controllers. Whether any specific product uses this as a broad detection fingerprint is unconfirmed.
+- **[C] TPM 2.0 hardware-backed HWID** -- Vanguard derives hardware IDs from the TPM on Windows 11. Ban evasion requires TPM replacement or attestation forgery.
+- **[S] Config space signature scanning** -- community reports describe signature matching at offsets associated with capability pointers (0x40, 0x60). Specific offsets and signature content are not publicly documented. PCIe capability layouts are device-class-specific; fixed offsets are not a universal signature.
+- **[I] Shadow-config-space detection** -- host software can compare config space reads through different access paths (kernel driver config read vs. userspace MMIO). Whether a specific product does so at a given version is unconfirmed without driver analysis.
+- **[S] Interrupt line assertion check** -- a device whose interrupt line has never been asserted since enumeration may be distinguishable from real hardware. Implementation evidence for specific products is not publicly available.
+- **~60,000 accounts banned per week** in Valorant (per Riot's public statements). Vanguard employs ex-cheat developers.
+
+**What to know (rather than what to cargo-cult):**
+- Changing VID/DID alone is not emulation. Configuration-space identity influences enumeration and driver binding. It does not confer functional compatibility -- a driver expects register semantics, DMA descriptor formats, completion behavior, and vendor-specific protocol that static identifiers cannot provide.
+- Copying a config space dump without implementing correct MMIO access semantics gets you through enumeration. It will not get you through driver initialization for any non-trivial device.
+- MITM passthrough devices preserve genuine device behavior by routing real hardware traffic. They address a different threat model than FPGA-only endpoint emulation. If you're buying one off Discord, the firmware you get won't be yours and the seller won't support it. Build your own or don't use one.
+- Read-only DMA through an IOMMU-enforced domain may generate translation faults. Whether those faults are consumed and acted upon by anti-cheat software varies by product, version, platform configuration, and fault-reporting path.
+
+### **19.6 MITM passthrough: why real hardware beats config-space faking**
+
+Hardware man-in-the-middle interposers sit physically between a real donor PCIe device and the host's PCIe slot. The donor device is connected to one side of the interposer, the host to the other. The interposer's FPGA sits on the PCIe link, passively observing or selectively modifying TLPs as they pass through. Don't go buying interposer boards from anyone selling them on Discord -- they're all scammers. The architecture is sound, the sellers are not. Build it yourself or don't bother.
+
+This architecture defeats config-space-based detection by construction:
+
+- **Config reads come from real silicon.** When the host reads offset 0x00, it gets the donor's actual VID/DID from the donor's actual configuration space, returned by the donor's actual PCIe core. There is no shadow config to detect because there is no shadow -- the real device answers. No `.coe` file. No writemask. No `cfg_deviceid` register in SystemVerilog. The bytes come from atoms.
+- **Behavioral probes pass automatically.** When Vanguard sends a fake WiFi packet to an AX200, the real AX200 responds with its real MAC firmware behavior. The interposer doesn't need to emulate WiFi -- it just passes the traffic. The host sees genuine device behavior because it IS genuine device behavior.
+- **Interrupt timing, power state transitions, link training** -- all of it is real. The donor negotiated the link speed and width. The donor's config space capability chain was built by its own silicon. There is nothing to mismatch.
+
+**The tradeoffs:**
+
+- You need a physical donor card on the bench. This is a hardware requirement, not a firmware one.
+- Interposer boards are specialized hardware with their own cost and availability constraints.
+- Throughput depends on the interposer's FPGA and firmware. A naive passthrough adds latency; a well-designed one can operate at near-line rate.
+- The interposer can still be detected if it modifies traffic in observable ways (altered timing, injected TLPs with wrong sequence numbers, flow control credit mismatches). Passive observation is safer than active modification.
+- The host still sees a PCIe device in a slot. If the anti-cheat knows what devices SHOULD be in each slot (e.g., "slot 3 should be empty"), a new device appearing is suspicious regardless of how real it looks.
+
+**When MITM beats FPGA-only emulation:**
+
+The detection arms race is a game of observable differences. FPGA-only emulation creates an observable difference at the config space level unless the shadow is byte-perfect AND writemask-perfect AND behaviorally consistent. MITM eliminates the config-space attack surface entirely by outsourcing it to real hardware. The remaining attack surface is traffic modification observability and physical presence detection.
+
+This is not a silver bullet. It shifts the problem from "convince the host I am a real device" to "do not let the host notice I am between it and a real device." Different threat model, different failure modes.
+
+### **19.7 DMA defense (dual-use / blue-team)**
+
+*   **DMAArmor** (NDSS 2026) -- FPGA **PCIe interposer** doing real-time TLP inspection with a kernel module that derives DMA-buffer lifetimes from the Linux DMA API; byte-granular spatial + immediate (TOCTOU-free) temporal revocation, extends to P2P and pre-boot.
+*   **Redirected Address Tables / DmaProtect** (Meekolab 2025; PoC by cutecatsandvirtualmachines) -- software IOMMU-style remapping without VT-d.
+*   **Deferred DMA Attack** (IEEE) -- documents IOMMU TOCTOU/bypass classes; read it to understand what defenders must close.
+*   **Operational hardening**: enable IOMMU/VT-d + Secure Boot + measured boot + Kernel DMA Protection; update motherboard firmware; physically control chassis/ports on high-value endpoints.
+
+### **19.8 Automated firmware tooling (2024-2026)**
+
+The manual `.coe` workflow is increasingly replaced by open-source automation: live VFIO donor dumps to shadow `.coe` plus writemasks, dynamic capability generation, and full bitstream output. Config space `.coe` and writemask `.coe` generation from `lspci -xxxx` dumps or Telescan exports is now standard. A ready-to-use converter is available (`tools/config_space_to_coe.py`).
+
+
 
 ---
 
 **End of Guide**
+
+You made it. You're still a bird. But now you're a bird who understands PCIe configuration space, how to dump a donor device with Arbor and not just copy-paste the VID/DID like an absolute clown, how to modify SystemVerilog without Vivado vomiting 47 cryptic synthesis warnings at you, and why paying $300 on Discord for "undetected firmware" leads to you getting banned alongside 200 other people running the same leaked bitstream. Go build something. Break something. Fix it. Repeat until it works or you run out of FPGA boards. Ross Freeman gave us programmable silicon. Terry Davis showed us one man can write an entire operating system while the world called him crazy and the CIA niggers glowed outside his window. The universe is absurd and you're just electrons moving through a Xilinx Artix-7 at 100 MHz trying to read some pixels before the next ban wave. Make the electrons count.
+
+May God bless your FPGA. He blessed Terry's. Yours can't be that much worse.
